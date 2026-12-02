@@ -13,7 +13,7 @@ import type { Result } from './search'
 export interface VaultItem { id: string, title: string, category: string, vault: string, url: string }
 
 /** A listing longer than this is not read; a query narrows it instead. */
-export const maxVaultItems = 50
+export const maxVaultItems = 2000
 
 /**
  * The only command this feature ever runs. `item list` returns titles and identifiers; the commands that return a

@@ -178,3 +178,17 @@ test('a library search is answered from memory, and a refused Music names the ap
   expect(error.permission).toBe('automation')
   expect(error.message).toContain('Music')
 })
+
+test('superseded non-serial requests settling early do not clear busy while the newer request is still running', async () => {
+  const resolvers: (() => void)[] = []
+  const latest = createLatest<string>(input => new Promise((resolve) => { resolvers.push(() => resolve(input)) }), { result: () => {}, error: () => {} })
+  const first = latest('a')
+  const second = latest('b')
+  expect(latest.busy()).toBe(true)
+  resolvers[0]!()
+  await first
+  expect(latest.busy()).toBe(true)
+  resolvers[1]!()
+  await second
+  expect(latest.busy()).toBe(false)
+})

@@ -90,12 +90,12 @@ const category = state('all')
 // What macOS last handed over through the Services menu. Its rows stand only while the query still reads as it
 // arrived; the moment someone edits it, the palette's own search is the better answer.
 const handedOver = state<Selection | null>(null)
-// The whole listing is fetched once and narrowed here, so typing never spawns a process.
+// The whole listing is fetched once and indexed per snapshot, so typing never rebuilds the search index.
+const searchPasswords = derived(() => createResultSearch(passwordItems()))
 const passwordRows = derived(() => {
   const text = query().trim()
-  const rows = passwordItems()
-  if (!rows.length || text.length < 2 || category() !== 'all') return []
-  return createResultSearch(rows)(text).slice(0, 5)
+  if (!passwordItems().length || text.length < 2 || category() !== 'all') return []
+  return searchPasswords()(text).slice(0, 5)
 })
 const selectionRows = derived(() => {
   const selection = handedOver()

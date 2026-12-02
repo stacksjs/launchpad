@@ -67,6 +67,8 @@ test('control keys match the list, and a modified key is left to its own shortcu
   // Command and Option belong to the palette's own shortcuts, and an empty grid has nowhere to go.
   expect(gridTarget(press('ArrowDown', { metaKey: true }), 0, 20, 6)).toBeNull()
   expect(gridTarget(press('ArrowDown', { altKey: true }), 0, 20, 6)).toBeNull()
+  expect(gridTarget(press('ArrowRight', { ctrlKey: true }), 0, 20, 6)).toBeNull()
+  expect(gridTarget(press('Home', { ctrlKey: true }), 5, 20, 6)).toBeNull()
   expect(gridTarget(press('ArrowDown'), 0, 0, 6)).toBeNull()
   expect(gridTarget(press('a'), 0, 20, 6)).toBeNull()
 })

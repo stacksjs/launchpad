@@ -77,3 +77,11 @@ test('section headings preserve scroll geometry and absolute command indices acr
     expect(view.end - view.start).toBeLessThan(13)
   }
 })
+
+test('selectionTarget ignores modified arrow keys and resultWindow handles NaN scroll inputs', () => {
+  expect(selectionTarget({ key: 'ArrowDown', metaKey: true }, 0, 5)).toBeNull()
+  expect(selectionTarget({ key: 'ArrowDown', altKey: true }, 0, 5)).toBeNull()
+  expect(selectionTarget({ key: 'ArrowDown', ctrlKey: true }, 0, 5)).toBeNull()
+  const safe = resultWindow(10, Number.NaN, Number.NaN)
+  expect(Number.isFinite(safe.start) && Number.isFinite(safe.end) && Number.isFinite(safe.top) && Number.isFinite(safe.bottom)).toBe(true)
+})

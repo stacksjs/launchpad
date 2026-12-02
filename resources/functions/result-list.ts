@@ -11,8 +11,10 @@ export function resultOffset(index: number, sections: readonly ResultSection[] =
 
 /** Section labels occupy real scroll space but never become selectable commands. */
 export function resultWindow(count: number, scrollTop: number, height: number, sections: readonly ResultSection[] = []) {
+  const safeTop = Number.isFinite(scrollTop) ? scrollTop : 0
+  const safeHeight = Number.isFinite(height) && height >= 0 ? height : 0
   const total = count * resultRowHeight + sections.length * sectionRowHeight
-  const offset = Math.max(0, Math.min(scrollTop, total - height))
+  const offset = Math.max(0, Math.min(safeTop, total - safeHeight))
   const find = (pixel: number) => {
     let low = 0
     let high = count
@@ -24,7 +26,7 @@ export function resultWindow(count: number, scrollTop: number, height: number, s
     return low
   }
   const start = Math.max(0, Math.min(find(offset + resultRowHeight) - 3, Math.max(0, count - 1)))
-  const end = Math.min(count, find(offset + height) + 2)
+  const end = Math.min(count, find(offset + safeHeight) + 2)
   const before = (index: number) => index * resultRowHeight + sections.filter(section => section.index < index).length * sectionRowHeight
   return { start, end, top: before(start), bottom: total - before(end) }
 }
@@ -55,9 +57,15 @@ export function createResultSlots(minimum = 13) {
 
 /** The row a navigation key selects, or null when the key is not navigation. Control N and P match macOS text fields. */
 export function selectionTarget(event: { key: string, ctrlKey?: boolean, metaKey?: boolean, altKey?: boolean }, index: number, count: number, page = 8): number | null {
-  if (!event.metaKey && !event.altKey && !event.ctrlKey && (event.key === 'Home' || event.key === 'End')) return event.key === 'Home' ? 0 : Math.max(0, count - 1)
-  const control = event.ctrlKey && !event.metaKey && !event.altKey ? event.key.toLowerCase() : ''
-  const step = event.key === 'ArrowDown' || control === 'n' ? 1 : event.key === 'ArrowUp' || control === 'p' ? -1 : event.key === 'PageDown' ? page : event.key === 'PageUp' ? -page : 0
+  if (event.metaKey || event.altKey) return null
+  const plain = !event.ctrlKey
+  if (plain && (event.key === 'Home' || event.key === 'End')) return event.key === 'Home' ? 0 : Math.max(0, count - 1)
+  const control = event.ctrlKey ? event.key.toLowerCase() : ''
+  const step = (plain && event.key === 'ArrowDown') || control === 'n' ? 1
+    : (plain && event.key === 'ArrowUp') || control === 'p' ? -1
+      : plain && event.key === 'PageDown' ? page
+        : plain && event.key === 'PageUp' ? -page
+          : 0
   if (!step) return null
   return Math.max(0, Math.min(count - 1, index + step))
 }

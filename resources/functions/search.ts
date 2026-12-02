@@ -32,7 +32,7 @@ export interface Result {
 const splitWords = (value: string) => value.split(/[^\p{L}\p{N}+#]+/u).filter(Boolean)
 function prepareField(value: string) {
   const text = normalizeSearchText(value)
-  const parts = text.split(/[\s._/-]+/)
+  const parts = text.split(/[\s._/-]+/).filter(Boolean)
   return { text, compact: text.replace(/[\s._-]+/gu, ''), parts, tokens: splitWords(text), initials: parts.map(word => word[0] || '').join('') }
 }
 type SearchField = ReturnType<typeof prepareField>
@@ -105,7 +105,9 @@ export function createResultSearch(items: readonly Result[]) {
         else if (aliases.some(alias => alias.text.startsWith(term))) relevance = 3
         else if (fields.some(field => field.text.includes(term)) || (words.length > 0 && words.every(word => fields.some(field => field.tokens.some(token => token.startsWith(word)))))) relevance = 2
         else {
-          const descriptionMatch = category === 'pantry' && words.length > 0 && words.every(word => fields.some(field => field.tokens.some(token => token.startsWith(word))) || description.some(token => token.startsWith(word)))
+          // Non-Pantry results (bookmarks, 1Password, calendar, contacts, music) carry searchable metadata in searchText;
+          // Pantry descriptions remain scoped to the Pantry category so package prose never pollutes All search.
+          const descriptionMatch = (category === 'pantry' || item.kind !== 'pantry') && description.length > 0 && words.length > 0 && words.every(word => fields.some(field => field.tokens.some(token => token.startsWith(word))) || description.some(token => token.startsWith(word)))
           if (!descriptionMatch) {
             // Fuzzy names stay within one identity field. Descriptions never supply scattered letters.
             const distances = fields.map(field => fuzzyDistance(field, compact)).filter((value): value is number => value !== null)

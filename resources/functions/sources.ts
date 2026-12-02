@@ -113,7 +113,10 @@ export function createLatest<T>(load: (input: string, signal: AbortSignal) => Pr
     }
     catch (reason) { if (mine === epoch) handlers.error(reason) }
     finally {
-      running = false
+      if (options.serial || mine === epoch) {
+        running = false
+        if (controller === own) controller = null
+      }
       if (mine === epoch) handlers.done?.()
     }
   }

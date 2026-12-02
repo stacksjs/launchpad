@@ -178,3 +178,19 @@ test('the Clipboard History pipeline bypasses launcher ranking and searches text
   // Launcher-wide search retains its existing relevance/favorite ranking.
   expect(compose({ category: 'all', query: 'alpha', searchLocal })[0]!.id).toBe(1)
 })
+
+test('mode rows open without being rankable, and searchText matches bookmarks and passwords without leaking Pantry prose into All', () => {
+  expect(actionLabelFor('mode')).toBe('Open')
+  expect(isRankable('mode')).toBe(false)
+  const items: Result[] = [
+    { key: 'bookmark:Chrome:1', title: 'Dashboard', subtitle: 'Chrome', kind: 'bookmark', content: 'https://github.com/org', searchText: 'https://github.com/org Work' },
+    { key: 'password:abc', title: 'Bank', subtitle: '1Password', kind: 'password', content: 'abc', searchText: 'https://chase.com' },
+    { key: 'pantry:pkg', title: 'Tool', subtitle: 'Pantry', kind: 'pantry', content: 'pkg', searchText: 'chase work github' },
+    { key: 'app:foo', title: 'foo bar/', subtitle: 'Application', kind: 'application', content: '/Applications/foo bar.app' },
+  ]
+  const search = createResultSearch(items)
+  expect(search('github', 'all').map(row => row.key)).toEqual(['bookmark:Chrome:1'])
+  expect(search('work', 'all').map(row => row.key)).toEqual(['bookmark:Chrome:1'])
+  expect(search('chase', 'all').map(row => row.key)).toEqual(['password:abc'])
+  expect(search('fbar', 'all').map(row => row.key)).toEqual(['app:foo'])
+})

@@ -57,6 +57,16 @@ export function narrowFiles(files: readonly Result[], query: string): Result[] {
 
 const calculatorRow = (answer: string): Result => ({ key: 'calculator', title: answer, subtitle: 'Calculator · Copy result', kind: 'calculator', content: answer })
 
+const memoizedSearches = new WeakMap<readonly Result[], ReturnType<typeof createResultSearch>>()
+function cachedListSearch(list: readonly Result[]) {
+  let search = memoizedSearches.get(list)
+  if (!search) {
+    search = createResultSearch(list)
+    memoizedSearches.set(list, search)
+  }
+  return search
+}
+
 /** Everything the result list can show, for the active tab and query. Pure, so the whole pipeline is testable. */
 export function composeResults(input: ComposeInputs): Result[] {
   const { category, query } = input
@@ -65,8 +75,8 @@ export function composeResults(input: ComposeInputs): Result[] {
   if (category === 'emoji') return input.searchEmoji(query, 'emoji')
   if (category === 'file') return input.browsing || text.length >= fileTabMinimum ? narrowFiles(input.files, query) : []
   if (category === 'contact') return text.length >= 2 ? [...input.contacts] : []
-  if (category === 'window') return text ? createResultSearch([...input.windows])(query) : [...input.windows]
-  if (category === 'event') return text ? createResultSearch([...input.events])(query) : [...input.events]
+  if (category === 'window') return text ? cachedListSearch(input.windows)(query) : [...input.windows]
+  if (category === 'event') return text ? cachedListSearch(input.events)(query) : [...input.events]
   // Music answers the query itself, by searching the library, so the rows arrive already narrowed.
   if (category === 'music') return [...(input.music ?? [])]
   if (category !== 'all') return input.searchLocal(query, category)
@@ -87,7 +97,7 @@ export function composeResults(input: ComposeInputs): Result[] {
 
 /** Only things with a stable identity earn favorites and launch counts. Paths, people, windows and events do not. */
 export function isRankable(kind: string): boolean {
-  return !['calculator', 'file', 'window', 'contact', 'event', 'music', 'password', 'web', 'setup', 'pantry'].includes(kind)
+  return !['calculator', 'file', 'window', 'contact', 'event', 'music', 'password', 'web', 'setup', 'pantry', 'mode'].includes(kind)
 }
 
 export function actionLabelFor(kind: string | undefined): string {
@@ -97,7 +107,7 @@ export function actionLabelFor(kind: string | undefined): string {
   if (kind === 'window') return 'Switch'
   if (kind === 'password') return 'Open'
   if (kind === 'music') return 'Play'
-  if (kind && ['application', 'quicklink', 'github', 'web', 'file', 'contact', 'event', 'bookmark'].includes(kind)) return 'Open'
+  if (kind && ['application', 'quicklink', 'github', 'web', 'file', 'contact', 'event', 'bookmark', 'mode'].includes(kind)) return 'Open'
   return 'Copy'
 }
 
