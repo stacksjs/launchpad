@@ -113,3 +113,21 @@ test('a shortcut written another way is recognised as the one already registered
   const plan = shortcutPlan([{ id: 1, title: 'Inbox', shortcut: 'shift+cmd+i' }], [{ id: shortcutId(1), accelerator: 'Cmd+Shift+I', enabled: true }])
   expect(plan).toEqual({ drop: [], add: [] })
 })
+
+test('prototype names are rejected, Space/Plus/Option+Key record cleanly, and shortcutPlan refuses unsafe global keys', () => {
+  expect(normalizeShortcut('Cmd+toString')).toBeNull()
+  expect(normalizeShortcut('constructor+A')).toBeNull()
+  expect(formatShortcut('Cmd+Plus')).toBe('⌘+')
+  expect(shortcutFromEvent({ key: ' ', ctrlKey: true, altKey: true })).toBe('Ctrl+Alt+Space')
+  expect(shortcutFromEvent({ key: '+', metaKey: true })).toBe('Cmd+Plus')
+  expect(shortcutFromEvent({ key: 'å', code: 'KeyA', altKey: true, metaKey: true })).toBe('Cmd+Alt+A')
+  expect(shortcutError('Cmd+Y')).toContain("Scout's own")
+  expect(shortcutError('Cmd+Up')).toContain("Scout's own")
+  const plan = shortcutPlan([
+    { id: 1, title: 'Bare', shortcut: 'A' },
+    { id: 2, title: 'Reserved', shortcut: 'Cmd+Space' },
+    { id: 3, title: 'First', shortcut: 'Cmd+Alt+K' },
+    { id: 4, title: 'Duplicate', shortcut: 'alt+cmd+k' },
+  ], [])
+  expect(plan.add).toEqual([{ id: shortcutId(3), accelerator: 'Cmd+Alt+K' }])
+})

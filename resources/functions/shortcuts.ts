@@ -14,7 +14,7 @@ export const launcherShortcut = 'Cmd+Space'
  * letting one be assigned would quietly stop the matching key working in the palette.
  */
 export const reservedShortcuts: readonly string[] = [
-  launcherShortcut, 'Cmd+N', 'Cmd+D', 'Cmd+E', 'Cmd+G', 'Cmd+L', 'Cmd+,', 'Cmd+Delete', 'Cmd+Return',
+  launcherShortcut, 'Cmd+N', 'Cmd+D', 'Cmd+E', 'Cmd+G', 'Cmd+L', 'Cmd+Y', 'Cmd+,', 'Cmd+Up', 'Cmd+Delete', 'Cmd+Return',
   'Cmd+Shift+C', 'Cmd+Shift+V', 'Cmd+[', 'Cmd+]',
 ]
 
@@ -38,11 +38,35 @@ const keyAliases: Record<string, string> = {
 /** Punctuation that sits on an unshifted key, so it can be typed as part of a shortcut without needing Shift. */
 const punctuation = new Set([',', '.', '/', ';', '\'', '[', ']', '\\', '-', '=', '`'])
 
+const codeAliases: Record<string, string> = {
+  Space: 'Space',
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: '\'',
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Backquote: '`',
+}
+
+function keyFromCode(code?: string): string | null {
+  if (!code) return null
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3)
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5)
+  if (/^F(?:[1-9]|1[0-2])$/.test(code)) return code
+  return Object.hasOwn(codeAliases, code) ? codeAliases[code]! : null
+}
+
 function normalizeKey(value: string): string | null {
+  if (value === ' ') return 'Space'
   const key = value.trim()
   if (!key) return null
   const lower = key.toLowerCase()
-  if (keyAliases[lower]) return keyAliases[lower]
+  if (Object.hasOwn(keyAliases, lower)) return keyAliases[lower]!
   if (/^f(?:[1-9]|1[0-2])$/.test(lower)) return lower.toUpperCase()
   if (/^[a-z0-9]$/.test(lower)) return lower.toUpperCase()
   if (key.length === 1 && punctuation.has(key)) return key
@@ -60,7 +84,8 @@ export function normalizeShortcut(value: unknown): string | null {
   const seen = new Set<ShortcutModifier>()
   const keys: string[] = []
   for (const part of parts) {
-    const modifier = modifierAliases[part.toLowerCase()]
+    const lower = part.toLowerCase()
+    const modifier = Object.hasOwn(modifierAliases, lower) ? modifierAliases[lower] : undefined
     if (modifier) seen.add(modifier)
     else keys.push(part)
   }
@@ -74,20 +99,27 @@ export function normalizeShortcut(value: unknown): string | null {
 export function formatShortcut(value: string): string {
   const normalized = normalizeShortcut(value)
   if (!normalized) return ''
-  const symbols: Record<string, string> = { Cmd: '⌘', Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Space: 'Space', Return: '↩', Delete: '⌫', Escape: '⎋', Tab: '⇥', Up: '↑', Down: '↓', Left: '←', Right: '→' }
-  return normalized.split('+').map(part => symbols[part] ?? part).join('')
+  const symbols: Record<string, string> = { Cmd: '⌘', Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Space: 'Space', Return: '↩', Delete: '⌫', Escape: '⎋', Tab: '⇥', Up: '↑', Down: '↓', Left: '←', Right: '→', Plus: '+' }
+  return normalized.split('+').map(part => Object.hasOwn(symbols, part) ? symbols[part]! : part).join('')
 }
 
 /** Built from a key press, so the editor can record a shortcut instead of asking someone to type its name. */
-export function shortcutFromEvent(event: { key: string, metaKey?: boolean, ctrlKey?: boolean, altKey?: boolean, shiftKey?: boolean }): string | null {
+export function shortcutFromEvent(event: { key: string, code?: string, metaKey?: boolean, ctrlKey?: boolean, altKey?: boolean, shiftKey?: boolean }): string | null {
   const parts: string[] = []
   if (event.metaKey) parts.push('Cmd')
   if (event.ctrlKey) parts.push('Ctrl')
   if (event.altKey) parts.push('Alt')
   if (event.shiftKey) parts.push('Shift')
+  const lower = event.key.toLowerCase()
   // A press of a modifier on its own is someone still reaching for the shortcut, not the shortcut.
-  if (modifierAliases[event.key.toLowerCase()]) return null
-  parts.push(event.key)
+  if (Object.hasOwn(modifierAliases, lower)) return null
+  let keyToken = event.key === ' ' ? 'Space' : event.key === '+' ? 'Plus' : event.key
+  // On macOS, Option+Key produces composed/dead characters (e.g. Option+A -> "å"); fall back to physical key code.
+  if (!normalizeKey(keyToken) || (event.altKey && event.code && keyFromCode(event.code))) {
+    const fromCode = keyFromCode(event.code)
+    if (fromCode) keyToken = fromCode
+  }
+  parts.push(keyToken)
   return normalizeShortcut(parts.join('+'))
 }
 
@@ -125,9 +157,12 @@ export function shortcutPlan(
   registered: readonly RegisteredShortcut[],
 ): { drop: string[], add: ShortcutRegistration[] } {
   const wanted = new Map<string, string>()
+  const claimed = new Set<string>()
   for (const command of commands) {
     const accelerator = normalizeShortcut(command.shortcut)
-    if (accelerator) wanted.set(shortcutId(command.id), accelerator)
+    if (!accelerator || shortcutError(accelerator) || claimed.has(accelerator)) continue
+    claimed.add(accelerator)
+    wanted.set(shortcutId(command.id), accelerator)
   }
   const mine = registered.filter(entry => commandIdFromShortcut(entry.id))
   const drop = mine.filter(entry => wanted.get(entry.id) !== entry.accelerator).map(entry => entry.id)

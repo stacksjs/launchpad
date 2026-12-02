@@ -33,7 +33,7 @@ import { systemCommand, systemCommandResults } from '../functions/system-command
 import { extensionResults, parseExtension, sampleManifest } from '../functions/extensions'
 import { createLatest } from '../functions/sources'
 import { builtInTheme, parseThemeDocument, readStoredTheme, readThemeFont, serializeTheme, themeFontVariables, themeTokens, themeVariables } from '../functions/theme'
-import { formatShortcut, launcherShortcut, normalizeShortcut, shortcutError } from '../functions/shortcuts'
+import { formatShortcut, launcherShortcut, normalizeShortcut, shortcutError, shortcutFromEvent } from '../functions/shortcuts'
 import { largeTypeFontSize, largeTypeText, minLargeTypeSize } from '../functions/large-type'
 import { detailFor } from '../functions/detail'
 import { gridColumns, gridScrollTop, gridTarget, gridTileSize, gridWindow, usesGrid } from '../functions/grid'
@@ -504,12 +504,35 @@ async function reload() {
   finally { loading.set(false) }
 }
 
-function focusSearch() { batch(() => { query.set(''); category.set('all'); selected.set(0) }); void nextTick(() => search.current?.focus()) }
-function chooseCategory(value) { batch(() => { query.set(''); category.set(value); if (value === 'clipboard') historySource.set('all'); selected.set(0) }); void nextTick(() => search.current?.focus()) }
+let browseEpoch = 0
+function focusSearch() {
+  browseEpoch++
+  batch(() => { query.set(''); category.set('all'); browsePath.set(''); fileItems.set([]); selected.set(0) })
+  void nextTick(() => search.current?.focus())
+}
+function chooseCategory(value) {
+  browseEpoch++
+  batch(() => {
+    query.set('')
+    category.set(value)
+    if (value !== 'file') { browsePath.set(''); fileItems.set([]) }
+    if (value === 'clipboard') historySource.set('all')
+    selected.set(0)
+  })
+  void nextTick(() => search.current?.focus())
+}
 function clearError() { batch(() => { error.set(''); errorPermission.set('') }) }
 function fail(reason) { batch(() => { error.set(reason.message || String(reason)); errorPermission.set(reason.permission || '') }) }
 function openSettings(checkUpdates = false) {
-  settings.set(true)
+  batch(() => {
+    editor.set(false)
+    aliasApplication.set(null)
+    clipboardSnippet.set(false)
+    packageDetail.set(null)
+    detailPage.set(null)
+    largeTypeValue.set('')
+    settings.set(true)
+  })
   clearError()
   if (settingsSection() === 'general') {
     void refreshLogin()
@@ -549,6 +572,7 @@ function checkForUpdates() { settingsSection.set('updates'); openSettings(true) 
 pollWhile(refreshUpdate, 500, () => paletteVisible() && settings() && settingsSection() === 'updates')
 pollWhile(refreshUpdate, 60000, () => paletteVisible() && !(settings() && settingsSection() === 'updates'))
 function closeSettings() {
+  if (themeEditor()) cancelTheme()
   settings.set(false)
   if (syncFolder() && configurationChanged) {
     configurationChanged = false
@@ -1201,7 +1225,9 @@ function cycleCategory(step) { chooseCategory(nextCategory(category(), step)) }
 async function openFolder(path) {
   const home = homePath()
   if (!home || !isWithin(path, home)) return
+  const epoch = ++browseEpoch
   const entries = await readDirectory(path)
+  if (epoch !== browseEpoch || category() !== 'file') return
   batch(() => {
     browsePath.set(normalizePath(path))
     fileItems.set(browseResults(entries, home))
@@ -1219,6 +1245,7 @@ function leaveFolder() {
   void openFolder(parentPath(current))
 }
 function stopBrowsing() {
+  browseEpoch++
   batch(() => { browsePath.set(''); fileItems.set([]); selected.set(0); sourceNote.set('Type part of a file name.') })
 }
 /** Sized against the window it fills, so it is measured again when the window changes rather than fixed on opening. */
@@ -1233,7 +1260,7 @@ function showLargeType() {
   largeTypeValue.set(text)
   void nextTick(measureLargeType)
 }
-function hideLargeType() { largeTypeValue.set('') }
+function hideLargeType() { largeTypeValue.set(''); void nextTick(() => search.current?.focus()) }
 /** A long saved note or clipboard entry says nothing in one line, so it gets the window instead. */
 function showDetail() {
   const page = detailFor(active())
@@ -1241,7 +1268,7 @@ function showDetail() {
   detailPage.set(page)
   void nextTick(() => detailPane.current?.focus())
 }
-function hideDetail() { detailPage.set(null) }
+function hideDetail() { detailPage.set(null); void nextTick(() => search.current?.focus()) }
 const hasDetail = derived(() => Boolean(detailFor(active())))
 const currentMode = derived(() => modeById(category()))
 const savedCommands = () => items().filter(item => ['quicklink', 'snippet'].includes(item.kind))
@@ -1428,6 +1455,7 @@ async function saveCommand() {
     editor.set(false)
     await reload()
     if (clipboardSnippet()) { historyActionStatus.set('Snippet saved. Find it in Snippets.'); clipboardSnippet.set(false) }
+    void nextTick(() => search.current?.focus())
   }
   catch (reason) { fail(reason) }
   finally { saving.set(false) }
@@ -1460,6 +1488,7 @@ async function remove() {
 }
 
 function key(event) {
+  if (event.isComposing || event.keyCode === 229) return
   if (detailPage()) {
     if (event.key === 'Escape' || (event.metaKey && event.key.toLowerCase() === 'y')) { event.preventDefault(); hideDetail(); return }
     // The page scrolls with the keys that scroll anything else, and Command C still takes the text.
@@ -1474,8 +1503,13 @@ function key(event) {
     event.preventDefault()
     return
   }
+  // Let the shortcut recorder own every key (including Escape to clear and Command combinations).
+  if (recordingShortcut()) return
   if (event.key === 'Escape') {
     event.preventDefault()
+    if (packageDetail()) { closePackage(); return }
+    if (editor()) { closeEditor(); return }
+    if (settings()) { if (themeEditor()) cancelTheme(); else closeSettings(); return }
     // Without a tab strip, Escape is the way back out of a mode. Only an already-empty All view dismisses.
     if (browsePath()) { stopBrowsing(); return }
     if (category() !== 'all' || query().trim()) { focusSearch(); return }
@@ -1483,14 +1517,13 @@ function key(event) {
     return
   }
   if (event.metaKey && event.key === ',') { event.preventDefault(); if (settings()) closeSettings(); else openSettings(); return }
-  if (settings() || packageDetail()) return
-  if (event.metaKey && event.key === 'ArrowUp' && browsePath()) { event.preventDefault(); leaveFolder(); return }
+  if (settings() || packageDetail() || editor()) return
+  if (event.metaKey && event.key === 'ArrowUp' && category() === 'file' && browsePath()) { event.preventDefault(); leaveFolder(); return }
   if (event.metaKey && event.key.toLowerCase() === 'l') { event.preventDefault(); showLargeType(); return }
   if (event.metaKey && event.key.toLowerCase() === 'y') { event.preventDefault(); showDetail(); return }
   if (event.metaKey && event.key.toLowerCase() === 'g') { event.preventDefault(); chooseCategory('github'); return }
   if (event.metaKey && event.shiftKey && event.key.toLowerCase() === 'v') { event.preventDefault(); chooseCategory('clipboard'); return }
   if (event.metaKey && event.key.toLowerCase() === 'n') { event.preventDefault(); newCommand(); return }
-  if (editor()) return
   if (event.metaKey && (event.key === ']' || event.key === '[')) { event.preventDefault(); cycleCategory(event.key === ']' ? 1 : -1); return }
   const target = event.target
   if (target !== search.current && target?.closest?.('button, select, input, textarea, a, [contenteditable="true"]')) return
@@ -1577,12 +1610,27 @@ void (async () => {
 })()
 const stopCommandShortcuts = onCommandShortcut((commandId) => { void runShortcut(commandId) })
 // Registering can be refused on a build whose bundle does not declare the Service; the palette carries on regardless.
+let destroyed = false
 let stopSelectionService = () => {}
 void onSelectionService((selection) => {
   if (selection.kind === 'none') return
-  batch(() => { handedOver.set(selection); category.set('all'); query.set(selection.value) })
-  void nativeWindow.show().then(() => nativeWindow.focus())
-}).then((stop) => { stopSelectionService = stop })
+  browseEpoch++
+  batch(() => {
+    settings.set(false)
+    editor.set(false)
+    packageDetail.set(null)
+    detailPage.set(null)
+    largeTypeValue.set('')
+    browsePath.set('')
+    handedOver.set(selection)
+    category.set('all')
+    query.set(selection.value)
+  })
+  void nativeWindow.show().then(() => nativeWindow.focus()).then(() => nextTick(() => search.current?.focus()))
+}).then((stop) => {
+  if (destroyed) stop()
+  else stopSelectionService = stop
+})
 // An empty File tab showed nothing to do. It now opens on the home folder, which is somewhere to start.
 effect(() => { if (category() === 'file' && !query().trim() && !browsePath() && homePath() && searchableVisible()) void openFolder(homePath()) })
 function measureGrid() {
@@ -1592,7 +1640,7 @@ function measureGrid() {
 effect(() => { if (gridMode()) void nextTick(measureGrid) })
 const onWindowResize = () => { measureLargeType(); if (gridMode()) measureGrid() }
 globalThis.addEventListener?.('resize', onWindowResize)
-onDestroy(() => { cleanup(); cleanupTray(); stopCommandShortcuts(); stopSelectionService(); globalThis.removeEventListener?.('resize', onWindowResize) })
+onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcuts(); stopSelectionService(); globalThis.removeEventListener?.('resize', onWindowResize) })
 </script>
 
 <main class="flex flex-col w-full" aria-label="Scout">
@@ -1631,7 +1679,7 @@ onDestroy(() => { cleanup(); cleanupTray(); stopCommandShortcuts(); stopSelectio
     <span class="large-type-hint">Escape to close</span>
   </div>
   <div :if="error()" class="error error-banner" role="alert"><span>{{ error() }}</span><button :if="errorPermission()" type="button" class="error-action" @click="openPrivacySettings(errorPermission())">{{ errorPermission() === 'automation' ? 'Open Automation settings' : 'Open Accessibility settings' }}</button></div>
-    <div :if="browsePath()" class="flex gap-2 items-center px-5 browse-bar github-tools">
+    <div :if="category() === 'file' && browsePath()" class="flex gap-2 items-center px-5 browse-bar github-tools">
     <button type="button" class="text-action" @click="leaveFolder()" aria-label="Enclosing folder">↑ Up</button>
       <span class="browse-path help">{{ breadcrumb(browsePath(), homePath()) }}</span>
     <button type="button" class="ml-auto text-action" @click="stopBrowsing()">Search instead</button>
@@ -1665,7 +1713,7 @@ onDestroy(() => { cleanup(); cleanupTray(); stopCommandShortcuts(); stopSelectio
       <!-- Park unused slots so fast typing and backspacing never need to recreate result rows. -->
       <div :for="(item, index) in renderedResults()" :key="index" x-show="index < viewport().end - viewport().start" class="result-slot">
       <div :if="index < viewport().end - viewport().start && sectionTitle(viewport().start + index)" class="result-section" role="heading" aria-level="2">{{ sectionTitle(viewport().start + index) }}</div>
-      <button x-show="index < viewport().end - viewport().start" :disabled="index >= viewport().end - viewport().start" :aria-hidden="index >= viewport().end - viewport().start" :id="'result-' + (viewport().start + index)" type="button" role="option" :aria-posinset="viewport().start + index + 1" :aria-setsize="results().length" :aria-selected="index < viewport().end - viewport().start && viewport().start + index === selected()" :class="viewport().start + index === selected() ? 'result selected' : 'result'" @click="selected.set(viewport().start + index); run(item)" @mousemove="selected.set(viewport().start + index)">
+      <button x-show="index < viewport().end - viewport().start" :disabled="index >= viewport().end - viewport().start" :aria-hidden="index >= viewport().end - viewport().start" :id="'result-' + (viewport().start + index)" type="button" tabindex="-1" role="option" :aria-posinset="viewport().start + index + 1" :aria-setsize="results().length" :aria-selected="index < viewport().end - viewport().start && viewport().start + index === selected()" :class="viewport().start + index === selected() ? 'result selected' : 'result'" @click="selected.set(viewport().start + index); run(item)" @mousemove="selected.set(viewport().start + index)">
         <span class="item-icon" aria-hidden="true">
           <img :if="['application', 'pantry', 'clipboard'].includes(item.kind) && item.icon" :src="item.icon" :class="item.package ? 'package-logo' : ''" alt="" width="34" height="34" loading="eager" decoding="async">
           <span :if="item.kind === 'application' && !item.icon" class="i-f7-square-grid-2x2"></span>
@@ -1692,7 +1740,7 @@ onDestroy(() => { cleanup(); cleanupTray(); stopCommandShortcuts(); stopSelectio
       </button>
       </div>
       <div :if="gridMode()" class="result-grid" :style="'grid-template-columns:repeat(' + gridColumnCount() + ',minmax(0,1fr))'">
-        <button :for="(item, index) in gridResults()" :key="item.key" type="button" role="option" :id="'result-' + (viewport().start + index)" :aria-posinset="viewport().start + index + 1" :aria-setsize="results().length" :aria-selected="viewport().start + index === selected()" :aria-label="item.subtitle ? item.title + ', ' + item.subtitle : item.title" :title="item.subtitle" :class="viewport().start + index === selected() ? 'tile selected' : 'tile'" @click="selected.set(viewport().start + index); run(item)" @mousemove="selected.set(viewport().start + index)">
+        <button :for="(item, index) in gridResults()" :key="item.key" type="button" tabindex="-1" role="option" :id="'result-' + (viewport().start + index)" :aria-posinset="viewport().start + index + 1" :aria-setsize="results().length" :aria-selected="viewport().start + index === selected()" :aria-label="item.subtitle ? item.title + ', ' + item.subtitle : item.title" :title="item.subtitle" :class="viewport().start + index === selected() ? 'tile selected' : 'tile'" @click="selected.set(viewport().start + index); run(item)" @mousemove="selected.set(viewport().start + index)">
           <span class="tile-glyph" aria-hidden="true">{{ item.title }}</span>
         </button>
       </div>
@@ -1967,7 +2015,7 @@ onDestroy(() => { cleanup(); cleanupTray(); stopCommandShortcuts(); stopSelectio
   </div>
 
   <div :if="packageDetail()" class="editor" role="dialog" aria-modal="true" aria-label="Pantry package details">
-    <div class="dialog-header" @mousedown="nativeWindow.startDrag()"><h1>{{ packageDetail().title }}</h1><button type="button" class="escape" @mousedown.stop="" @click="closePackage()">esc</button></div>
+    <div class="dialog-header" @mousedown="nativeWindow.startDrag()"><h1>{{ packageDetail().title }}</h1><button type="button" class="escape" @mousedown.stop="" @click="closePackage()" aria-label="Close package details">esc</button></div>
     <div class="dialog-body">
       <div class="package-heading"><img :if="packageDetail().icon" :src="packageDetail().icon" class="package-logo" width="48" height="48" alt=""><div><h2>{{ packageDetail().title }}</h2><p class="help">{{ !packageCatalogued() ? 'Managed package' : packageDetail().package?.kind === 'app' ? 'Mac application' : packageDetail().package?.kind === 'cli' ? 'Command line tool' : packageDetail().package?.kind === 'font' ? 'Font' : 'Library' }} · {{ packageDetail().content }}</p></div></div>
       <p class="package-description">{{ packageDetail().package?.description }}</p>
@@ -1989,7 +2037,7 @@ onDestroy(() => { cleanup(); cleanupTray(); stopCommandShortcuts(); stopSelectio
 
   <div :if="editor()" class="editor" role="dialog" aria-modal="true" :aria-label="aliasApplication() ? 'Application search aliases' : clipboardSnippet() ? 'Save clipboard as snippet' : editId() === null ? 'New command' : 'Edit command'">
     <form class="dialog-form" @submit.prevent="saveCommand()">
-      <div class="dialog-header" @mousedown="nativeWindow.startDrag()"><h1>{{ aliasApplication() ? 'Search aliases' : clipboardSnippet() ? 'Save as snippet' : editId() === null ? 'New command' : 'Edit command' }}</h1><button type="button" class="escape" @mousedown.stop="" @click="closeEditor()">esc</button></div>
+      <div class="dialog-header" @mousedown="nativeWindow.startDrag()"><h1>{{ aliasApplication() ? 'Search aliases' : clipboardSnippet() ? 'Save as snippet' : editId() === null ? 'New command' : 'Edit command' }}</h1><button type="button" class="escape" @mousedown.stop="" @click="closeEditor()" aria-label="Close editor">esc</button></div>
       <div class="dialog-body">
       <div :if="aliasApplication()">
         <h2>{{ aliasApplication().title }}</h2>
