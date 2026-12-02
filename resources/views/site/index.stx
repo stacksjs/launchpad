@@ -22,6 +22,7 @@ async function subscribeUpdates() {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Scout is a free native Mac launcher. Open apps, find clipboard text, search GitHub and install tools with Pantry, all from your keyboard.">
   <meta name="theme-color" content="#f5f8fd">
+  <meta property="og:site_name" content="Scout">
   <meta property="og:title" content="Scout | Keyboard launcher for Mac">
   <meta property="og:description" content="Your apps, links and tools. One keyboard shortcut. A free native launcher for Apple Silicon Macs.">
   <meta property="og:type" content="website">
@@ -39,6 +40,7 @@ async function subscribeUpdates() {
   <link rel="canonical" href="https://scout.stacksjs.com/">
   <link rel="icon" href="/images/scout.png" type="image/png">
   <link rel="icon" href="/images/scout.svg" type="image/svg+xml" sizes="any">
+  <link rel="apple-touch-icon" href="/images/scout.png">
   <title>Scout | Keyboard launcher for Mac</title>
 </head>
 <body class="m-0 antialiased text-[#142238] bg-[#f5f8fd]">
@@ -56,7 +58,7 @@ async function subscribeUpdates() {
     </nav>
   </header>
 
-  <main id="main">
+  <main id="main" tabindex="-1">
     <section class="grid gap-10 grid-cols-1 items-center lg:gap-14 lg:grid-cols-[0.9fr_1.3fr] mx-auto pb-16 pt-12 px-5 md:pb-20 md:pt-20 md:px-10 max-w-[1280px]" aria-labelledby="hero-title">
       <div>
         <p class="mb-5 font-semibold text-[#215ccf] text-xs tracking-[0.16em] uppercase">Keyboard launcher for Mac</p>
@@ -139,7 +141,7 @@ async function subscribeUpdates() {
         <div class="self-center min-w-0">
           <form :if="!subscriptionComplete()" method="post" :action="subscriptionEndpoint" @submit.prevent="subscribeUpdates()" aria-label="Subscribe for Scout updates">
             <label for="subscriber-email" class="block mb-3 font-medium text-slate-900 text-sm">Email address</label>
-            <div class="subscription-fields"><input id="subscriber-email" x-model="subscriberEmail" type="email" name="email" autocomplete="email" inputmode="email" required maxlength="255" placeholder="you@example.com" :disabled="subscriptionBusy()" :aria-describedby="subscriptionError() ? 'subscription-error' : 'subscription-privacy'"><button type="submit" class="button" :disabled="subscriptionBusy()">{{ subscriptionBusy() ? 'Subscribing…' : 'Subscribe for updates' }}</button></div>
+            <div class="subscription-fields"><input id="subscriber-email" x-model="subscriberEmail" type="email" name="email" autocomplete="email" inputmode="email" required maxlength="255" placeholder="you@example.com" :disabled="subscriptionBusy()" :aria-invalid="Boolean(subscriptionError())" :aria-describedby="subscriptionError() ? 'subscription-error subscription-privacy' : 'subscription-privacy'"><button type="submit" class="button" :disabled="subscriptionBusy()">{{ subscriptionBusy() ? 'Subscribing…' : 'Subscribe for updates' }}</button></div>
             <p id="subscription-privacy" class="mb-0 mt-3 leading-relaxed text-slate-600 text-xs">Only Scout updates. Your email stays with Scout. <a href="https://github.com/stacksjs/launchpad/blob/main/PRIVACY.md" class="underline">Privacy</a></p>
             <p :if="subscriptionError()" id="subscription-error" class="subscription-error" role="alert">{{ subscriptionError() }}</p>
           </form>
@@ -154,7 +156,7 @@ async function subscribeUpdates() {
       <a href="/" class="inline-flex gap-2 items-center font-semibold text-slate-900"><img src="/images/scout.svg" width="24" height="24" alt="" loading="lazy">Scout</a>
       <span>Built with <a href="https://stacksjs.com" class="font-medium text-slate-900">Stacks</a>.</span>
     </div>
-    <nav class="flex flex-wrap gap-6" aria-label="Footer navigation"><a href="#updates">Subscribe for updates</a><a href="https://bsky.app/profile/stacksjs.com">Follow Stacks</a><a href="https://pantry.dev">Pantry</a><a href="https://github.com/stacksjs/launchpad/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/stacksjs/launchpad/issues">Issues</a><a href="https://github.com/stacksjs/launchpad/issues/new">Report an issue</a></nav>
+    <nav class="flex flex-wrap gap-6" aria-label="Footer navigation"><a href="#updates" class="hover:text-slate-950">Subscribe for updates</a><a href="https://github.com/stacksjs/launchpad" class="hover:text-slate-950">GitHub</a><a href="https://bsky.app/profile/stacksjs.com" class="hover:text-slate-950">Follow Stacks</a><a href="https://pantry.dev" class="hover:text-slate-950">Pantry</a><a href="https://github.com/stacksjs/launchpad/blob/main/PRIVACY.md" class="hover:text-slate-950">Privacy</a><a href="https://github.com/stacksjs/launchpad/issues" class="hover:text-slate-950">Issues</a><a href="https://github.com/stacksjs/launchpad/issues/new" class="hover:text-slate-950">Report an issue</a></nav>
   </footer>
 </body>
 </html>
@@ -167,6 +169,7 @@ async function subscribeUpdates() {
   button, summary { font: inherit; cursor: pointer; }
   a, button, summary { -webkit-tap-highlight-color: transparent; }
   :focus-visible { outline: 3px solid #215ccf; outline-offset: 5px; }
+  main:focus { outline: none; }
   .skip-link { position: fixed; top: 8px; left: 8px; z-index: 20; padding: 12px 18px; background: white; color: #142238; border: 1px solid #8195b0; border-radius: 8px; transform: translateY(-150%); }
   .skip-link:focus { transform: translateY(0); }
   .button { display: inline-flex; align-items: center; justify-content: center; gap: 14px; min-height: 48px; padding: 12px 20px; border: 1px solid #215ccf; border-radius: 10px; background: #215ccf; color: #ffffff; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background 160ms ease; }
@@ -174,7 +177,7 @@ async function subscribeUpdates() {
   .subscription-fields input { min-width: 0; flex: 1; padding: 12px 14px; border: 1px solid #bfd0e5; border-radius: 10px; background: white; color: #142238; font: inherit; font-size: 15px; }
   .subscription-fields input:focus-visible { outline-offset: 2px; }
   .subscription-fields button:disabled { cursor: wait; opacity: .7; }
-  .subscription-error { color: #b91c1c; font-size: 14px; }
+  .subscription-error { margin-top: 8px; color: #b91c1c; font-size: 14px; }
   .subscription-success { padding: 18px 20px; border: 1px solid #b8c9bf; border-radius: 10px; background: #f4f8f5; color: #24422f; font-size: 16px; line-height: 1.6; }
   @media (max-width: 540px) { .subscription-fields { flex-direction: column; } }
   .button:hover { background: #174698; }
