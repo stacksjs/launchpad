@@ -49,7 +49,14 @@ export function createExecutor(ports: ExecutionPorts) {
       await recordSuccessfulOperation(async () => {
         if (result.kind === 'application') await ports.openApplication(result.content)
         else if (result.kind === 'github' || result.kind === 'bookmark') await ports.openLink(result.content)
-        else if (result.kind === 'quicklink') await ports.openLink(quicklinkUrl(result.content, quicklinkArgument(result, query) ?? ''))
+        else if (result.kind === 'quicklink') {
+          if (result.key === 'selection:open') {
+            const parsed = new URL(result.content)
+            if (!['https:', 'http:'].includes(parsed.protocol)) throw new Error('Quicklinks must use an http or https URL.')
+            await ports.openLink(parsed.href)
+          }
+          else await ports.openLink(quicklinkUrl(result.content, quicklinkArgument(result, query) ?? ''))
+        }
         else if (result.kind === 'web') await ports.openLink(quicklinkUrl(result.content, query.trim()))
         else if (result.kind === 'file') await (ports.openPath ?? ports.openApplication)(result.content)
         else if (result.kind === 'system') {

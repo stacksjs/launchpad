@@ -99,7 +99,7 @@ const passwordRows = derived(() => {
 })
 const selectionRows = derived(() => {
   const selection = handedOver()
-  return selection && query() === selection.value ? selectionActions(selection) : []
+  return selection && query() === selection.value ? selectionActions(selection, homePath()) : []
 })
 const items = state<Result[]>([])
 const records = state<Record<string, any>>({})

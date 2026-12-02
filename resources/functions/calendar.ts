@@ -8,14 +8,14 @@ export const maxEvents = 60
 /** Calendar identifiers are UUIDs, sometimes with a recurrence suffix. */
 export const eventUid = /^[A-Za-z0-9][A-Za-z0-9:@_.\/+=-]{0,200}$/
 
-/** Upcoming events in every calendar, newest first by start. Dates come back in ISO 8601 local time. */
+/** Upcoming and in-progress events in every calendar, newest first by start. Dates come back in ISO 8601 local time. */
 export const upcomingEventsScript = `set output to ""
 set windowStart to current date
 set windowEnd to windowStart + (${eventDays} * days)
 tell application "Calendar"
   repeat with c in calendars
     try
-      set found to (every event of c whose start date is greater than or equal to windowStart and start date is less than or equal to windowEnd)
+      set found to (every event of c whose end date is greater than or equal to windowStart and start date is less than or equal to windowEnd)
       set total to count of found
       if total > ${maxEvents} then set total to ${maxEvents}
       repeat with i from 1 to total
@@ -32,8 +32,16 @@ export function parseLocalIso(value: string): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/.exec(value.trim())
   if (!match) return null
   const [year, month, day, hour, minute, second] = match.slice(1).map(Number) as [number, number, number, number, number, number]
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null
   const date = new Date(year, month - 1, day, hour, minute, second)
-  return Number.isFinite(date.getTime()) && date.getMonth() === month - 1 ? date.getTime() : null
+  const exact = Number.isFinite(date.getTime())
+    && date.getFullYear() === year
+    && date.getMonth() === month - 1
+    && date.getDate() === day
+    && date.getHours() === hour
+    && date.getMinutes() === minute
+    && date.getSeconds() === second
+  return exact ? date.getTime() : null
 }
 
 export function parseEvents(output: string): EventEntry[] {
@@ -56,8 +64,14 @@ export function describeEventStart(entry: Pick<EventEntry, 'start' | 'allDay'>, 
 }
 
 export function eventResults(entries: readonly EventEntry[], now = new Date()): Result[] {
+  const counts = new Map<string, number>()
+  for (const entry of entries) counts.set(entry.uid, (counts.get(entry.uid) ?? 0) + 1)
   return entries.map(entry => ({
-    key: `event:${entry.uid}`, title: entry.title, subtitle: `${describeEventStart(entry, now)} · ${entry.calendar || 'Calendar'}`, kind: 'event', content: entry.uid,
+    key: (counts.get(entry.uid) ?? 0) > 1 ? `event:${entry.uid}:${entry.start}` : `event:${entry.uid}`,
+    title: entry.title,
+    subtitle: `${describeEventStart(entry, now)} · ${entry.calendar || 'Calendar'}`,
+    kind: 'event',
+    content: entry.uid,
     searchText: entry.calendar,
   }))
 }

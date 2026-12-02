@@ -49,6 +49,15 @@ export function windowFocusScript(value: string): string | null {
   if (!parsed || typeof parsed !== 'object') return null
   const { pid, index, title } = parsed as Record<string, unknown>
   if (!Number.isInteger(pid) || (pid as number) <= 0 || !Number.isInteger(index) || (index as number) < 1 || (index as number) > 999 || typeof title !== 'string') return null
+  if (!title) {
+    return `tell application "System Events"
+  set target to first process whose unix id is ${pid}
+  set frontmost of target to true
+  try
+    perform action "AXRaise" of window ${index} of target
+  end try
+end tell`
+  }
   return `tell application "System Events"
   set target to first process whose unix id is ${pid}
   set frontmost of target to true

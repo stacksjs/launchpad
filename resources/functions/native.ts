@@ -24,12 +24,12 @@ import { windowFocusScript } from './windows'
 export { nativeWindow, nativeAutoLaunch, clipboard, shell, windowEvents, menu, standardMenus }
 
 export async function configureTray(show: () => void, settings: () => void, updates: () => void, about: () => void = settings, failed: (reason: unknown) => void = () => {}): Promise<() => void> {
-  const stopClick = nativeTray.onClick(() => { void nativeWindow.show().then(() => nativeWindow.focus()).then(show) })
   const open = async () => {
     await nativeWindow.show()
     await nativeWindow.focus()
     show()
   }
+  const stopClick = nativeTray.onClick(() => { void open().catch(failed) })
   const stopMenu = nativeTray.onMenuAction(event => {
     const action = event.action.replace(/^launchpad\./, '')
     if (action === 'open') void open().catch(failed)
@@ -38,7 +38,7 @@ export async function configureTray(show: () => void, settings: () => void, upda
     else if (action === 'about') about()
     else if (action === 'console') void shell.openPath('/System/Applications/Utilities/Console.app').catch(failed)
     else if (action === 'diagnostics') void app.getInfo().then(info => clipboard.writeText(launcherDiagnostics(info))).catch(failed)
-    else if (supportLinks[action]) void shell.openExternal(supportLinks[action]!).catch(failed)
+    else if (Object.hasOwn(supportLinks, action)) void shell.openExternal(supportLinks[action]!).catch(failed)
   })
   try {
     await nativeWindow.center()
@@ -142,6 +142,8 @@ export async function readBookmarks(chosen: readonly string[]): Promise<Bookmark
   const home = await fs.homeDir().catch(() => '')
   if (!home) return []
   const found: Bookmark[] = []
+  const seenUrls = new Set<string>()
+  const seenKeys = new Set<string>()
   for (const browser of bookmarkBrowsers) {
     if (!chosen.includes(browser.id) || found.length >= maxBookmarks) continue
     const root = bookmarkRoot(home, browser)
@@ -150,7 +152,18 @@ export async function readBookmarks(chosen: readonly string[]): Promise<Bookmark
     for (const profile of profiles) {
       if (found.length >= maxBookmarks) break
       const text = await fs.readFile(bookmarkFile(home, browser, profile)).catch(() => '')
-      if (text) found.push(...parseChromiumBookmarks(text, browser.name))
+      if (!text) continue
+      for (const entry of parseChromiumBookmarks(text, browser.name)) {
+        if (found.length >= maxBookmarks) break
+        const urlKey = entry.url.toLocaleLowerCase()
+        if (seenUrls.has(urlKey)) continue
+        const scopedId = profile === 'Default' ? entry.id : `${profile}:${entry.id}`
+        const uniqueKey = `${browser.name}:${scopedId}`
+        if (seenKeys.has(uniqueKey)) continue
+        seenUrls.add(urlKey)
+        seenKeys.add(uniqueKey)
+        found.push(scopedId === entry.id ? entry : { ...entry, id: scopedId })
+      }
     }
   }
   return found.slice(0, maxBookmarks)

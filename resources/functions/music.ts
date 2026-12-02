@@ -26,7 +26,15 @@ tell application "Music"
   set stateText to player state as text
   if stateText is not "playing" and stateText is not "paused" then return "stopped"
   set t to current track
-  return stateText & tab & (database ID of t) & tab & (name of t) & tab & (artist of t) & tab & (album of t)
+  set trackArtist to ""
+  set trackAlbum to ""
+  try
+    set trackArtist to artist of t
+  end try
+  try
+    set trackAlbum to album of t
+  end try
+  return stateText & tab & (database ID of t) & tab & (name of t) & tab & trackArtist & tab & trackAlbum
 end tell`
 
 export function parseNowPlaying(output: string): NowPlaying {
@@ -63,14 +71,23 @@ export function nowPlayingResults(playing: NowPlaying): Result[] {
 export function librarySearchScript(query: string): string | null {
   const text = query.trim()
   if (text.length < 2 || text.length > 100) return null
+  const literal = appleScriptString(text)
   return `tell application "Music"
   set output to ""
-  set matches to (every track whose name contains ${appleScriptString(text)})
+  set matches to (every track whose name contains ${literal} or artist contains ${literal} or album contains ${literal})
   set total to count of matches
   if total > ${maxTrackResults} then set total to ${maxTrackResults}
   repeat with i from 1 to total
     set t to item i of matches
-    set output to output & (database ID of t) & tab & (name of t) & tab & (artist of t) & tab & (album of t) & linefeed
+    set trackArtist to ""
+    set trackAlbum to ""
+    try
+      set trackArtist to artist of t
+    end try
+    try
+      set trackAlbum to album of t
+    end try
+    set output to output & (database ID of t) & tab & (name of t) & tab & trackArtist & tab & trackAlbum & linefeed
   end repeat
   return output
 end tell`

@@ -8,7 +8,10 @@ import type { Result } from './search'
 export type { PackageCatalogEntry, DesktopInstalledPackage, DesktopInstallJob }
 const service = 'com.stacksjs.launchpad.pantry'
 let credential = ''
-const client = () => new PantryDesktopClient({ token: credential, fetch: (input, init) => fetch(`/api/pantry/desktop${new URL(String(input)).pathname}`, init) })
+const client = () => new PantryDesktopClient({ token: credential, fetch: (input, init) => {
+  const url = new URL(String(input))
+  return fetch(`/api/pantry/desktop${url.pathname}${url.search}`, init)
+} })
 export async function restorePantry(): Promise<DesktopInstalledPackage[]> {
   credential = await keychain.get(service, 'token') || ''
   if (!credential) return []
@@ -29,9 +32,12 @@ export async function connectPantry(code: string): Promise<DesktopInstalledPacka
   return await client().installed()
 }
 export async function disconnectPantry(): Promise<void> {
-  await client().disconnect()
-  await keychain.delete(service, 'token')
-  credential = ''
+  try { await client().disconnect() }
+  catch { /* Always clear local credentials even if Pantry Desktop is offline or already revoked. */ }
+  finally {
+    await keychain.delete(service, 'token').catch(() => {})
+    credential = ''
+  }
 }
 export async function installedPantry(): Promise<DesktopInstalledPackage[]> { return await client().installed() }
 export async function installPantry(domain: string, requestId: string): Promise<DesktopInstallJob> { return await client().install(domain, requestId) }

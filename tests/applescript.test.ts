@@ -40,6 +40,9 @@ test('windows parse, hide Scout, and produce focus scripts only from valid token
   expect(script).toContain('unix id is 501')
   expect(script).toContain('whose name is "Apple"')
   expect(script).toContain('AXRaise')
+  const untitled = windowFocusScript(results[1]!.content)!
+  expect(untitled).toContain('window 2 of target')
+  expect(untitled).not.toContain('whose name is ""')
   expect(windowFocusScript(JSON.stringify({ pid: 501, index: 1, title: '" & (do shell script "x") & "' }))).toContain('\\" & (do shell script \\"x\\") & \\"')
   for (const bad of ['', 'nope', 'null', '[]', '{}', JSON.stringify({ pid: '1', index: 1, title: '' }), JSON.stringify({ pid: -1, index: 1, title: '' }), JSON.stringify({ pid: 1.5, index: 1, title: '' }), JSON.stringify({ pid: 1, index: 0, title: '' }), JSON.stringify({ pid: 1, index: 1, title: 5 }), JSON.stringify({ pid: '1; do shell script "x"', index: 1, title: '' })])
     expect(windowFocusScript(bad)).toBeNull()
@@ -63,7 +66,7 @@ test('contacts parse, refuse odd identifiers and build escaped searches', () => 
 
 test('events parse local ISO times, sort by start and describe their day', () => {
   expect(parseLocalIso('2026-10-30T09:05:00')).toBe(new Date(2026, 9, 30, 9, 5, 0).getTime())
-  for (const bad of ['', 'tomorrow', '2026-13-01T00:00:00', '2026-02-31T00:00:00', '2026-10-30 09:00:00']) expect(parseLocalIso(bad)).toBeNull()
+  for (const bad of ['', 'tomorrow', '2026-13-01T00:00:00', '2026-02-31T00:00:00', '2026-01-01T25:00:00', '2026-01-01T00:99:00', '2026-10-30 09:00:00']) expect(parseLocalIso(bad)).toBeNull()
   const output = ['B-2\tLunch\t2026-10-31T12:00:00\tfalse\tWork', 'A-1\tStandup\t2026-10-30T09:00:00\tfalse\tWork', 'C-3\tHoliday\t2026-11-02T00:00:00\ttrue\tHolidays', 'bad uid!\tX\t2026-10-30T09:00:00\tfalse\tWork', 'D-4\tBroken\tsoon\tfalse\tWork', 'E-5\tmissing value\t2026-10-30T10:00:00\tfalse\t'].join('\n')
   const events = parseEvents(output)
   expect(events.map(event => event.uid)).toEqual(['A-1', 'E-5', 'B-2', 'C-3'])
@@ -73,6 +76,12 @@ test('events parse local ISO times, sort by start and describe their day', () =>
   expect(describeEventStart(events[2]!, now)).toBe('Tomorrow 12:00')
   expect(describeEventStart(events[3]!, now)).toBe('Mon, Nov 2')
   expect(eventResults(events, now)[0]).toMatchObject({ kind: 'event', title: 'Standup', subtitle: 'Today 09:00 · Work', key: 'event:A-1', content: 'A-1' })
+  const recurring = eventResults([
+    { uid: 'REC-1', title: 'Weekly', start: new Date(2026, 9, 30, 9, 0, 0).getTime(), allDay: false, calendar: 'Work' },
+    { uid: 'REC-1', title: 'Weekly', start: new Date(2026, 10, 6, 9, 0, 0).getTime(), allDay: false, calendar: 'Work' },
+  ], now)
+  expect(new Set(recurring.map(item => item.key)).size).toBe(2)
+  expect(upcomingEventsScript).toContain('end date is greater than or equal to windowStart')
   expect(eventOpenScript('A-1')).toContain('uid is "A-1"')
   for (const bad of ['', 'a"b', 'x y', 'a'.repeat(300)]) expect(eventOpenScript(bad)).toBeNull()
 })
@@ -121,12 +130,13 @@ compile('every AppleScript Scout runs compiles on this macOS', async () => {
       playTrack: playTrackScript('4231')!,
     }
     for (const command of systemCommands) if (command.plan.type === 'applescript') scripts[`system-${command.id}`] = command.plan.source
-    for (const [name, source] of Object.entries(scripts)) {
+    await Promise.all(Object.entries(scripts).map(async ([name, source]) => {
       const file = join(directory, `${name}.applescript`)
       await writeFile(file, source)
-      const result = Bun.spawnSync(['/usr/bin/osacompile', '-o', join(directory, `${name}.scpt`), file], { stderr: 'pipe', stdout: 'pipe' })
-      if (result.exitCode !== 0) throw new Error(`${name} did not compile: ${result.stderr.toString()}`)
-    }
+      const child = Bun.spawn(['/usr/bin/osacompile', '-o', join(directory, `${name}.scpt`), file], { stderr: 'pipe', stdout: 'pipe' })
+      const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()])
+      if (code !== 0) throw new Error(`${name} did not compile: ${stderr}`)
+    }))
   }
   finally { await rm(directory, { recursive: true, force: true }) }
-})
+}, 30000)

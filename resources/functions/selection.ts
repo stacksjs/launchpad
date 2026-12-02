@@ -49,7 +49,7 @@ export function selectionLabel(value: string, limit = 60): string {
  * The rows a selection earns beyond what typing it already offers. The palette's own search handles the rest: a
  * calculation, a conversion, a matching command or file all appear because the selection becomes the query.
  */
-export function selectionActions(selection: Selection): Result[] {
+export function selectionActions(selection: Selection, home = ''): Result[] {
   if (selection.kind === 'none') return []
   const label = selectionLabel(selection.value)
   const rows: Result[] = []
@@ -57,7 +57,8 @@ export function selectionActions(selection: Selection): Result[] {
     rows.push({ key: 'selection:open', title: `Open ${label}`, subtitle: 'Selection · Opens in your browser', kind: 'quicklink', content: selection.value })
   }
   if (selection.kind === 'path') {
-    rows.push({ key: 'selection:file', title: `Open ${label}`, subtitle: 'Selection · Opens the file', kind: 'file', content: selection.value, detail: selection.value })
+    const resolved = selection.value.startsWith('~/') && home ? `${home.replace(/\/+$/, '')}${selection.value.slice(1)}` : selection.value
+    rows.push({ key: 'selection:file', title: `Open ${label}`, subtitle: 'Selection · Opens the file', kind: 'file', content: resolved, detail: resolved })
   }
   rows.push({ key: 'selection:copy', title: `Copy “${label}”`, subtitle: 'Selection · Copies to the clipboard', kind: 'clipboard', content: selection.value })
   return rows

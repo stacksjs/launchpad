@@ -52,6 +52,8 @@ test('a link and a path each earn the row that opens them', () => {
   const path = selectionActions(readSelection({ value: '/Users/ada/notes.md' }))
   expect(path.map(row => row.kind)).toEqual(['file', 'clipboard'])
   expect(path[0]).toMatchObject({ content: '/Users/ada/notes.md', detail: '/Users/ada/notes.md' })
+  const homePath = selectionActions(readSelection({ value: '~/Documents/notes.md' }), '/Users/ada/')
+  expect(homePath[0]).toMatchObject({ content: '/Users/ada/Documents/notes.md', detail: '/Users/ada/Documents/notes.md' })
   // Copying is offered whatever the selection is, because it is the one action that always applies.
   expect(link[1]!.key).toBe('selection:copy')
   expect(path[1]!.key).toBe('selection:copy')

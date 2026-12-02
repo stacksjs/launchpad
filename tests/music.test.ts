@@ -39,7 +39,7 @@ test('nothing playing earns no row, and a loaded track says which state it is in
 test('a library search is built only for a query worth running', () => {
   for (const query of ['', ' ', 'a', ' x ', 'a'.repeat(101)]) expect(librarySearchScript(query)).toBeNull()
   const script = librarySearchScript('blue')
-  expect(script).toContain('every track whose name contains "blue"')
+  expect(script).toContain('every track whose name contains "blue" or artist contains "blue" or album contains "blue"')
   expect(script).toContain(`if total > ${maxTrackResults}`)
   // A name with a quote or a backslash can never end the literal and add code of its own.
   expect(librarySearchScript('a"b\\c')).toContain('contains "a\\"b\\\\c"')

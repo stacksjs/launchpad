@@ -11,7 +11,9 @@ export async function restoreGitHub() {
   credential = await keychain.get(service, 'token') || ''
   try { return credential ? await fetchGitHubViewer(options()) : null }
   catch (error) {
-    credential = ''
+    const status = (error as { status?: number } | null)?.status
+    // Preserve the saved token across transient offline/timeout errors; clear only on auth rejection.
+    if (status === 401 || status === 403) credential = ''
     throw error
   }
 }
@@ -37,7 +39,8 @@ export function githubWebUrl(value: string, fallback: string): string {
   if (url.hostname === 'api.github.com' && url.pathname.startsWith('/repos/')) {
     const match = apiResource.exec(url.pathname)
     // Releases, check suites and similar API resources have no matching web path.
-    const web = match ? `/${match[1]}/${match[2] === 'pulls' ? 'pull' : match[2]}/${match[3]}` : null
+    const kind = match ? (match[2] === 'pulls' ? 'pull' : match[2] === 'commits' ? 'commit' : match[2]) : null
+    const web = match && kind ? `/${match[1]}/${kind}/${match[3]}` : null
     if (!web && !fallback) throw new Error('GitHub returned an unsupported destination.')
     return githubWebUrl(web ? `https://github.com${web}` : fallback, '')
   }
@@ -55,7 +58,9 @@ export function filterNotifications<T extends NotificationLike>(items: readonly 
 
 /** GitHub's search syntax is space separated, so empty qualifiers must not leave gaps. */
 export function issueSearchQuery(scope: string, personal: string, query: string): string {
-  return [scope ? `repo:${scope}` : '', 'is:open', personal, query.trim()].filter(Boolean).join(' ')
+  const trimmed = query.trim()
+  const hasState = /\b(?:is:(?:open|closed)|state:(?:open|closed))\b/i.test(trimmed)
+  return [scope ? `repo:${scope}` : '', hasState ? '' : 'is:open', personal, trimmed].filter(Boolean).join(' ')
 }
 
 export async function githubResults(view: GitHubView, query: string, repository: string, login = '', signal?: AbortSignal): Promise<Result[]> {
@@ -82,7 +87,12 @@ async function loadGitHubResults(view: GitHubView, query: string, repository: st
   }
   if (view === 'notifications') {
     const data = await fetchGitHubNotifications(options(signal))
-    return filterNotifications(data, query).map(item => ({ key: `github:notification:${item.id}`, title: item.subject.title, subtitle: `${item.repository.full_name} · ${item.reason}`, kind: 'github', content: githubWebUrl(item.subject.url || '', item.repository.html_url) }))
+    return filterNotifications(data, query).flatMap((item) => {
+      try {
+        return [{ key: `github:notification:${item.id}`, title: item.subject.title, subtitle: `${item.repository.full_name} · ${item.reason}`, kind: 'github', content: githubWebUrl(item.subject.url || '', item.repository.html_url) }]
+      }
+      catch { return [] }
+    })
   }
   const kind = view === 'pulls' || view === 'reviews' ? 'pr' : 'issue'
   const personal = view === 'assigned' ? `assignee:${login}` : view === 'reviews' ? `review-requested:${login}` : ''
