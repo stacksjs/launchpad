@@ -1,3 +1,4 @@
+import { getDatabase } from '@stacksjs/query-builder'
 import ExchangeRate from '../Models/ExchangeRate'
 import AppPreference from '../Models/AppPreference'
 import { currencyCodes } from '../../resources/functions/convert'
@@ -15,10 +16,10 @@ export async function currencyEnabled(): Promise<boolean> {
 
 /** Only known currencies with positive, finite rates and a real publication date are accepted. */
 export function parseRates(payload: unknown): { rates: Record<string, number>, publishedAt: number } | null {
-  if (!payload || typeof payload !== 'object') return null
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
   const { rates, date } = payload as { rates?: unknown, date?: unknown }
   const publishedAt = typeof date === 'string' ? Date.parse(date) : Number.NaN
-  if (!rates || typeof rates !== 'object' || !Number.isFinite(publishedAt)) return null
+  if (!rates || typeof rates !== 'object' || Array.isArray(rates) || !Number.isFinite(publishedAt) || publishedAt < 0) return null
   const accepted: Record<string, number> = {}
   for (const code of currencyCodes) {
     const value = (rates as Record<string, unknown>)[code]
@@ -44,10 +45,11 @@ export async function storedRates(): Promise<{ table: ExchangeRates | null, fetc
 export function createRatesApi(options: { fetch?: typeof fetch, now?: () => number } = {}) {
   const now = options.now ?? Date.now
   let refreshing: Promise<Response> | undefined
-  const json = (data: unknown, status = 200) => Response.json({ data }, { status, headers: { 'cache-control': 'private, no-store' } })
+  const headers = { 'cache-control': 'private, no-store' }
+  const json = (data: unknown, status = 200) => Response.json({ data }, { status, headers })
 
   async function refresh(): Promise<Response> {
-    if (!await currencyEnabled()) return Response.json({ error: 'Turn on exchange rates in Settings first.' }, { status: 403 })
+    if (!await currencyEnabled()) return Response.json({ error: 'Turn on exchange rates in Settings first.' }, { status: 403, headers })
     const stored = await storedRates()
     if (stored.table && now() - stored.fetchedAt < ratesMaxAgeMs) return json(stored.table)
     try {
@@ -56,13 +58,30 @@ export function createRatesApi(options: { fetch?: typeof fetch, now?: () => numb
       const parsed = parseRates(await response.json())
       if (!parsed) throw new Error('The rates source returned an unexpected answer.')
       const fetchedAt = now()
-      for (const [currency, perEuro] of Object.entries(parsed.rates)) await ExchangeRate.updateOrCreate({ currency }, { currency, perEuro, publishedAt: parsed.publishedAt, fetchedAt })
+      const db = getDatabase() as { exec?: (sql: string) => void } | null
+      const inTransaction = Boolean(db?.exec)
+      if (inTransaction) db!.exec!('BEGIN IMMEDIATE')
+      try {
+        for (const [currency, perEuro] of Object.entries(parsed.rates)) await ExchangeRate.updateOrCreate({ currency }, { currency, perEuro, publishedAt: parsed.publishedAt, fetchedAt })
+        const existing = await ExchangeRate.limit(100).get()
+        for (const row of existing) {
+          if (!Object.hasOwn(parsed.rates, String(row.currency))) await ExchangeRate.destroy(row.id)
+        }
+        if (inTransaction) db!.exec!('COMMIT')
+      }
+      catch (reason) {
+        if (inTransaction) {
+          try { db!.exec!('ROLLBACK') }
+          catch { /* already rolled back */ }
+        }
+        throw reason
+      }
       return json({ rates: parsed.rates, updatedAt: parsed.publishedAt })
     }
     catch (error) {
       // Saved rates stay usable when the network is not.
       if (stored.table) return json(stored.table)
-      return Response.json({ error: error instanceof Error ? error.message : 'Exchange rates are unavailable.' }, { status: 502 })
+      return Response.json({ error: error instanceof Error ? error.message : 'Exchange rates are unavailable.' }, { status: 502, headers })
     }
   }
 

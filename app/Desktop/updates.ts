@@ -2,6 +2,7 @@ import AppPreference from '../Models/AppPreference'
 import { parsePreference } from '../../resources/functions/preferences'
 
 const checkInterval = 6 * 60 * 60 * 1000
+const retryInterval = 5 * 60 * 1000
 
 /** Runs in the native backend so hiding the WebView cannot suspend update checks. */
 export function createAutomaticUpdates(updates: (request: Request) => Promise<Response | null>, now = Date.now) {
@@ -26,14 +27,21 @@ export function createAutomaticUpdates(updates: (request: Request) => Promise<Re
         return
       }
       if (['checking', 'downloading'].includes(status.phase)) return
+      if (status.phase === 'current' || status.phase === 'error') downloading = false
       if (status.phase === 'available' && downloading) {
-        await invoke('download')
-        downloading = false
+        const started = await invoke('download')
+        if (started?.ok) downloading = false
       }
       else if (now() >= nextCheck) {
-        nextCheck = now() + checkInterval
-        downloading = true
-        await invoke('check')
+        const checked = await invoke('check')
+        if (checked?.ok) {
+          nextCheck = now() + checkInterval
+          downloading = true
+        }
+        else {
+          nextCheck = now() + retryInterval
+          downloading = false
+        }
       }
     }
     finally { busy = false }

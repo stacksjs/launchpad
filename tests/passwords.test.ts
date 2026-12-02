@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test'
+import { openNativeDatabase } from '@stacksjs/orm/native'
+import AppPreference from '../app/Models/AppPreference'
+import { createPasswordsApi } from '../app/Desktop/passwords'
 import {
   categoryLabel, maxVaultItems, parseVaultItems, vaultListArguments,
   vaultOpenUrl, vaultResults,
@@ -61,4 +64,47 @@ test('only an identifier 1Password issued ever becomes a link', () => {
   expect(vaultOpenUrl(id)).toBe(`onepassword://view-item?id=${id}`)
   expect(vaultOpenUrl(other.toUpperCase() + 'T')).toBe(`onepassword://view-item?id=${other.toUpperCase()}T`)
   for (const bad of ['', 'short', `${id}extra`, `${id}/../x`, 'javascript:alert(1)', '../../etc']) expect(vaultOpenUrl(bad)).toBeNull()
+})
+
+test('passwords API deduplicates concurrent CLI calls, does not cache locked errors, and clears cache when disabled', async () => {
+  const db = openNativeDatabase({ path: ':memory:', models: { AppPreference } })
+  try {
+    const pref = await AppPreference.create({ key: 'search', value: JSON.stringify({ passwords: true }) })
+    let clock = 10_000
+    let spawns = 0
+    let locked = true
+    let release = () => {}
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const api = createPasswordsApi({
+      now: () => clock,
+      find: async () => '/opt/homebrew/bin/op',
+      run: async () => {
+        spawns++
+        if (spawns === 1) await gate
+        return locked ? { text: '', ok: false } : { text: JSON.stringify([entry()]), ok: true }
+      },
+    })
+    const get = () => api(new Request('http://localhost/api/passwords')).then(res => res!.json())
+    const [a, b] = [get(), get()]
+    release()
+    const [first, second] = await Promise.all([a, b])
+    expect(spawns).toBe(1)
+    expect(first.available).toBe(false)
+    expect(second.available).toBe(false)
+    // Unlocking recovers immediately instead of staying stuck on a 20s error cache.
+    locked = false
+    const unlocked = await get()
+    expect(spawns).toBe(2)
+    expect(unlocked.available).toBe(true)
+    expect(unlocked.items).toHaveLength(1)
+    // Turning passwords off clears the in-memory vault cache.
+    await AppPreference.where('id', pref.id).update({ value: JSON.stringify({ passwords: false }) })
+    clock += 2000
+    expect((await get()).reason).toBe('off')
+    await AppPreference.where('id', pref.id).update({ value: JSON.stringify({ passwords: true }) })
+    clock += 2000
+    await get()
+    expect(spawns).toBe(3)
+  }
+  finally { db.close() }
 })

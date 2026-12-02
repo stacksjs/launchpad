@@ -1,8 +1,10 @@
 import { existsSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Database } from 'bun:sqlite'
 import { applicationDataDirectory, createNativeUpdateApi } from '@stacksjs/desktop'
 import pkg from '../../package.json'
 import { createNativeModelApi, openNativeDatabase } from '@stacksjs/orm/native'
+import LaunchRecord from '../Models/LaunchRecord'
 import { models } from './models'
 import { pantryApi } from './pantry'
 import { clearClipboardHistory, pruneClipboardHistory } from './history'
@@ -14,7 +16,7 @@ import { createPasswordsApi } from './passwords'
 import { createTransferApi } from './transfer'
 import { createRankingApi } from './ranking'
 import { createAutomaticUpdates } from './updates'
-import { asidePath, databaseSidecars, isSchemaConflict, recoveryNotice } from '../../resources/functions/database-recovery'
+import { asidePath, databaseSidecars, isPermissionDeniedError, isSchemaConflict, recoveryNotice } from '../../resources/functions/database-recovery'
 
 /**
  * The model boot refuses an upgrade that would drop anything, so a store written by a newer build leaves this one
@@ -24,10 +26,9 @@ import { asidePath, databaseSidecars, isSchemaConflict, recoveryNotice } from '.
  * Only that one failure is recovered from. A full disk or an unwritable path still throws, because losing the store
  * would be the wrong answer to either.
  */
-function openDatabase(path: string): string {
+function openDatabase(path: string): { db: Database, setAside: string } {
   try {
-    openNativeDatabase({ path, models })
-    return ''
+    return { db: openNativeDatabase({ path, models }), setAside: '' }
   }
   catch (reason) {
     if (!isSchemaConflict(reason)) throw reason
@@ -35,13 +36,12 @@ function openDatabase(path: string): string {
     renameSync(path, movedTo)
     // A journal left from the old store would be replayed against the new one.
     for (const suffix of databaseSidecars) if (existsSync(path + suffix)) renameSync(path + suffix, movedTo + suffix)
-    openNativeDatabase({ path, models })
-    return movedTo
+    return { db: openNativeDatabase({ path, models }), setAside: movedTo }
   }
 }
 
 // Craft/stx owns the authenticated loopback session and backend process.
-function openApplicationDatabase(): string {
+function openApplicationDatabase(): { db: Database, setAside: string } {
   const standard = applicationDataDirectory('Launchpad')
   const preferred = applicationDataDirectory('Launchpad', { bundleIdentifier: 'com.stacksjs.launchpad' })
   try {
@@ -50,15 +50,13 @@ function openApplicationDatabase(): string {
   catch (reason) {
     // A pre-existing App Store container may be inaccessible to a Developer ID build.
     // Keep using the previous database wherever this copy of Scout can open it.
-    const code = (reason as NodeJS.ErrnoException)?.code
-    const denied = code === 'SQLITE_AUTH' || code === 'EACCES' || code === 'EPERM'
-    if (!denied || preferred === standard || process.env.APP_SANDBOX_CONTAINER_ID)
+    if (!isPermissionDeniedError(reason) || preferred === standard || process.env.APP_SANDBOX_CONTAINER_ID)
       throw reason
     return openDatabase(join(standard, 'launchpad.sqlite'))
   }
 }
 
-const databaseSetAside = openApplicationDatabase()
+const { db: applicationDatabase, setAside: databaseSetAside } = openApplicationDatabase()
 if (databaseSetAside) console.warn(recoveryNotice(databaseSetAside))
 const modelApi = createNativeModelApi({ models, authorize: () => true })
 const updates = createNativeUpdateApi({ repository: 'stacksjs/launchpad', currentVersion: pkg.version })
@@ -73,10 +71,17 @@ const ratesApi = createRatesApi()
 const filesApi = createFilesApi()
 const passwordsApi = createPasswordsApi()
 const transferApi = createTransferApi({ version: pkg.version })
+let shuttingDown = false
 export const shutdown = async () => {
+  if (shuttingDown) return
+  shuttingDown = true
   clearInterval(updateTimer)
   installedApplications.close()
-  await stopActivity()
+  try { await stopActivity() }
+  finally {
+    try { applicationDatabase.close() }
+    catch { /* already closed */ }
+  }
 }
 
 export default async function handle(request: Request): Promise<Response | null> {
@@ -110,5 +115,7 @@ export default async function handle(request: Request): Promise<Response | null>
   if (activity) return activity
   const response = await modelApi(request)
   if (pathname === '/api/clipboard-entries' && request.method === 'POST' && response?.ok) await pruneClipboardHistory()
+  const deletedClipboard = request.method === 'DELETE' && response?.ok ? /^\/api\/clipboard-entries\/(\d+)$/.exec(pathname) : null
+  if (deletedClipboard) await LaunchRecord.where('key', `clipboard:${deletedClipboard[1]}`).delete()
   return response
 }

@@ -14,16 +14,18 @@ export async function pruneClipboardHistory(days?: number, now = Date.now()) {
     catch { days = 7 }
   }
   const page = 1000
-  let rows = await ClipboardEntry.orderBy('id', 'desc').limit(page).get()
+  const expired: number[] = []
+  let rows = await ClipboardEntry.select('id', 'captured_at', 'created_at').orderBy('id', 'desc').limit(page).get()
   for (const [index, row] of rows.entries()) {
     const captured = clipboardCapturedAt(row)
-    if (index >= 200 || (captured > 0 && captured < now - days! * 86400000)) await remove(row.id)
+    if (index >= 200 || (captured > 0 && captured < now - days! * 86400000)) expired.push(row.id)
   }
   // Anything older than the newest page is past the 200 entry cap, however it got there.
   while (rows.length === page) {
-    rows = await ClipboardEntry.where('id', '<', rows.at(-1)!.id).orderBy('id', 'desc').limit(page).get()
-    for (const row of rows) await remove(row.id)
+    rows = await ClipboardEntry.select('id', 'captured_at', 'created_at').where('id', '<', rows.at(-1)!.id).orderBy('id', 'desc').limit(page).get()
+    for (const row of rows) expired.push(row.id)
   }
+  for (const id of expired) await remove(id)
 }
 
 async function remove(id: number) {

@@ -97,3 +97,24 @@ test('without saved rates a failed download is a clear error, and the model API 
   }
   finally { database.close() }
 })
+
+test('parseRates rejects arrays and pre-1970 dates, and refresh prunes discontinued currencies', async () => {
+  expect(parseRates([])).toBeNull()
+  expect(parseRates({ date: '1969-12-31', rates: payload.rates })).toBeNull()
+  const database = openNativeDatabase({ path: ':memory:', models })
+  try {
+    await enable()
+    let clock = Date.parse('2026-10-30T09:00:00Z')
+    let body: { date: string, rates: Record<string, number> } = { ...payload, rates: { USD: 1.1, GBP: 0.85, JPY: 160, CAD: 1.5, CHF: 0.92, BGN: 1.9558 } }
+    const api = createRatesApi({ fetch: source(() => Response.json(body)).fetcher, now: () => clock })
+    await post(api)
+    expect((await (await api(new Request('http://localhost/api/exchange-rates/table')))!.json()).data.rates.BGN).toBe(1.9558)
+    clock += ratesMaxAgeMs + 1
+    body = { ...payload, date: '2026-10-31', rates: { USD: 1.12, GBP: 0.86, JPY: 161, CAD: 1.51, CHF: 0.93 } }
+    await post(api)
+    const table = (await (await api(new Request('http://localhost/api/exchange-rates/table')))!.json()).data
+    expect(table.rates.BGN).toBeUndefined()
+    expect(table.rates.USD).toBe(1.12)
+  }
+  finally { database.close() }
+})

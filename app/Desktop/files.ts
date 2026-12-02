@@ -63,54 +63,74 @@ export async function readLines(command: string, args: readonly string[], option
   try { process = Bun.spawn([command, ...args], { stdout: 'pipe', stderr: 'ignore', stdin: 'ignore' }) }
   catch { return { lines: [], status: 'unavailable' } }
   let timedOut = false
+  let stopped = false
+  let killTimer: ReturnType<typeof setTimeout> | undefined
   const stop = () => {
+    if (stopped) return
+    stopped = true
     try { process.kill() }
     catch { /* already finished */ }
+    killTimer = setTimeout(() => {
+      try { process.kill('SIGKILL') }
+      catch { /* already finished */ }
+    }, 200)
+    killTimer.unref?.()
   }
   const timer = setTimeout(() => {
     timedOut = true
     stop()
   }, options.timeoutMs)
+  timer.unref?.()
   options.signal?.addEventListener('abort', stop, { once: true })
   if (options.signal?.aborted) stop()
   const lines: string[] = []
   let pending = ''
   let capped = false
+  let ended = false
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   try {
-    const reader = (process.stdout as ReadableStream<Uint8Array>).getReader()
+    reader = (process.stdout as ReadableStream<Uint8Array>).getReader()
     const decoder = new TextDecoder()
     while (!capped) {
       const { done, value } = await reader.read()
-      if (done) break
+      if (done) {
+        ended = true
+        break
+      }
       pending += decoder.decode(value, { stream: true })
       const parts = pending.split('\n')
       pending = parts.pop() ?? ''
       for (const line of parts) {
         if (!line) continue
         lines.push(line)
-        // Reaching the limit counts as cut off, since more may follow.
+        // Reaching the limit while output is still arriving counts as cut off, since more may follow.
         if (lines.length >= options.maxLines) {
           capped = true
           break
         }
       }
     }
-    if (!capped && pending) {
-      lines.push(pending)
-      capped = lines.length >= options.maxLines
+    if (!capped) {
+      pending += decoder.decode()
+      if (pending) lines.push(pending)
     }
-    stop()
+    if (capped || timedOut || options.signal?.aborted) {
+      await reader.cancel().catch(() => {})
+      stop()
+    }
     const code = await process.exited
     if (options.signal?.aborted) return { lines, status: 'aborted' }
     if (timedOut) return { lines, status: 'timeout' }
-    if (capped) return { lines, status: 'capped' }
+    if (capped && !ended) return { lines, status: 'capped' }
     // A command that failed without printing anything is not installed or not allowed to run.
     return !lines.length && code !== 0 ? { lines, status: 'unavailable' } : { lines, status: 'done' }
   }
   catch { return { lines, status: options.signal?.aborted ? 'aborted' : timedOut ? 'timeout' : lines.length ? 'capped' : 'unavailable' } }
   finally {
     clearTimeout(timer)
+    if (killTimer) clearTimeout(killTimer)
     options.signal?.removeEventListener('abort', stop)
+    await reader?.cancel().catch(() => {})
   }
 }
 
@@ -157,7 +177,7 @@ export function createFileSearch(options: FileSearchOptions = {}) {
   const list = options.list ?? ((args, signal) => readLines('/usr/bin/mdfind', args, { maxLines, timeoutMs: options.timeoutMs ?? 2500, signal }))
   const status = options.stat ?? stat
   const remembered = new Map<string, Remembered>()
-  const inflight = new Map<string, Promise<{ paths: string[], available: boolean }>>()
+  const inflight = new Map<string, { task: Promise<{ paths: string[], available: boolean }>, controller: AbortController, waiters: number }>()
   const capacity = 24
 
   function remember(key: string, entry: Remembered) {
@@ -167,6 +187,7 @@ export function createFileSearch(options: FileSearchOptions = {}) {
   }
 
   async function candidates(words: string[], signal?: AbortSignal): Promise<{ paths: string[], available: boolean }> {
+    if (signal?.aborted) return { paths: [], available: true }
     const key = words.map(foldName).join(' ')
     const fresh = [...remembered.entries()].filter(([, entry]) => now() - entry.at < cacheMs)
     // The same search gives the same answer, so an exact repeat can reuse even a cut-off one.
@@ -182,17 +203,59 @@ export function createFileSearch(options: FileSearchOptions = {}) {
       remember(key, { words, paths, complete: true, at: covering[1].at })
       return { paths, available: true }
     }
-    const pending = inflight.get(key)
-    if (pending) return pending
-    const task = (async () => {
-      const outcome = await list(['-onlyin', home, spotlightPredicate(words)], signal)
-      if (outcome.status === 'unavailable') return { paths: [], available: false }
-      // Only an answer that finished is safe to reuse. Timeouts, cancellations and the line limit are not.
-      if ((outcome.status === 'done' || outcome.status === 'capped') && !signal?.aborted) remember(key, { words, paths: outcome.lines, complete: outcome.status === 'done', at: now() })
-      return { paths: outcome.lines, available: true }
-    })().finally(() => { inflight.delete(key) })
-    inflight.set(key, task)
-    return task
+    let shared = inflight.get(key)
+    let start: (() => void) | undefined
+    if (!shared) {
+      const controller = new AbortController()
+      let run!: () => void
+      const ready = new Promise<void>(resolve => { run = resolve })
+      const task = (async () => {
+        await ready
+        if (controller.signal.aborted) return { paths: [], available: true }
+        const outcome = await list(['-onlyin', home, spotlightPredicate(words)], controller.signal)
+        if (outcome.status === 'unavailable') return { paths: [], available: false }
+        // Only an answer that finished is safe to reuse. Timeouts, cancellations and the line limit are not.
+        if ((outcome.status === 'done' || outcome.status === 'capped') && !controller.signal.aborted) remember(key, { words, paths: outcome.lines, complete: outcome.status === 'done', at: now() })
+        return { paths: outcome.lines, available: true }
+      })().finally(() => { inflight.delete(key) })
+      shared = { task, controller, waiters: 0 }
+      inflight.set(key, shared)
+      start = run
+    }
+    const entry = shared
+    entry.waiters++
+    let detached = false
+    const detach = () => {
+      if (detached) return
+      detached = true
+      entry.waiters--
+      if (entry.waiters <= 0) entry.controller.abort()
+    }
+    if (!signal) {
+      start?.()
+      try { return await entry.task }
+      finally { detach() }
+    }
+    return await new Promise<{ paths: string[], available: boolean }>((resolve, reject) => {
+      const onAbort = () => {
+        detach()
+        resolve({ paths: [], available: true })
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+      start?.()
+      entry.task.then(
+        result => {
+          signal.removeEventListener('abort', onAbort)
+          detach()
+          resolve(result)
+        },
+        reason => {
+          signal.removeEventListener('abort', onAbort)
+          detach()
+          reject(reason)
+        },
+      )
+    })
   }
 
   return async (query: string, signal?: AbortSignal): Promise<FileSearchResult> => {

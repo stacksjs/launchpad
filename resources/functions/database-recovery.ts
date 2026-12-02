@@ -10,7 +10,15 @@
  */
 
 /** The files SQLite keeps beside a database. A journal left from the old store would be read against the new one. */
-export const databaseSidecars = ['-wal', '-shm'] as const
+export const databaseSidecars = ['-wal', '-shm', '-journal'] as const
+
+const permissionDeniedCodes = new Set(['SQLITE_AUTH', 'SQLITE_CANTOPEN', 'SQLITE_PERM', 'SQLITE_READONLY', 'EACCES', 'EPERM'])
+
+/** Whether opening a database failed because the current build cannot access the container path. */
+export function isPermissionDeniedError(reason: unknown): boolean {
+  const code = (reason as { code?: unknown } | null)?.code
+  return typeof code === 'string' && permissionDeniedCodes.has(code)
+}
 
 /**
  * Whether a failure to open is the schema refusing to reconcile, rather than a disk that is full or a path that

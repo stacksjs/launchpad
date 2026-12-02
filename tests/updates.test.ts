@@ -44,3 +44,35 @@ test('native background checks download updates, honor the preference, and never
   }
   finally { db.close() }
 })
+
+test('failed update checks retry sooner than six hours and current status clears download latch', async () => {
+  const db = openNativeDatabase({ path: ':memory:', models: { AppPreference } })
+  let now = 0
+  let phase = 'idle'
+  let checkOk = false
+  const actions: string[] = []
+  const tick = createAutomaticUpdates(async request => {
+    const action = new URL(request.url).pathname.split('/').pop()!
+    if (request.method === 'POST') {
+      actions.push(action)
+      if (action === 'check' && !checkOk) return new Response('offline', { status: 503 })
+      phase = action === 'check' ? 'checking' : 'downloading'
+    }
+    return Response.json({ phase })
+  }, () => now)
+  try {
+    await tick()
+    expect(actions).toEqual(['check'])
+    now += 5 * 60 * 1000
+    checkOk = true
+    await tick()
+    expect(actions).toEqual(['check', 'check'])
+    phase = 'current'
+    await tick()
+    // A subsequent manual check discovering an available release should not inherit the stale download latch.
+    phase = 'available'
+    await tick()
+    expect(actions).toEqual(['check', 'check'])
+  }
+  finally { db.close() }
+})

@@ -208,3 +208,40 @@ test('the best names are examined first even when they arrive last among many ca
   }
   finally { await rm(home, { recursive: true, force: true }) }
 })
+
+test('aborting one caller of a shared in-flight search does not cancel another live caller', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'launchpad-files-'))
+  try {
+    const path = join(home, 'shared.txt')
+    await writeFile(path, '')
+    let release = () => {}
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let aborted = false
+    const search = createFileSearch({
+      home,
+      list: async (_args, signal) => {
+        signal?.addEventListener('abort', () => { aborted = true })
+        await gate
+        return signal?.aborted ? { lines: [], status: 'aborted' } : done([path])
+      },
+    })
+    const first = new AbortController()
+    const second = new AbortController()
+    const p1 = search('shared', first.signal)
+    const p2 = search('shared', second.signal)
+    first.abort()
+    expect(aborted).toBe(false)
+    release()
+    const [r1, r2] = await Promise.all([p1, p2])
+    expect(r1.files).toEqual([])
+    expect(r2.files.map(file => file.name)).toEqual(['shared.txt'])
+  }
+  finally { await rm(home, { recursive: true, force: true }) }
+})
+
+test('readLines distinguishes exact-limit EOF from capped output and does not kill normally-exiting processes', async () => {
+  const exact = await readLines('/bin/sh', ['-c', 'printf "a\\nb\\nc\\nd\\ne"'], { maxLines: 5, timeoutMs: 2000 })
+  expect(exact).toEqual({ lines: ['a', 'b', 'c', 'd', 'e'], status: 'done' })
+  const closedEarly = await readLines('/bin/sh', ['-c', 'exec 1>&-; sleep 0.05'], { maxLines: 5, timeoutMs: 2000 })
+  expect(closedEarly).toEqual({ lines: [], status: 'done' })
+})

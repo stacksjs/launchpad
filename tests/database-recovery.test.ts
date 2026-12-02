@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { asidePath, databaseSidecars, isSchemaConflict, recoveryNotice } from '../resources/functions/database-recovery'
+import { asidePath, databaseSidecars, isPermissionDeniedError, isSchemaConflict, recoveryNotice } from '../resources/functions/database-recovery'
 
 test('only a schema that will not reconcile is worth recovering from', () => {
   // The exact message the native model boot throws, which is what bricked a 1.1.0 install.
@@ -20,7 +20,14 @@ test('the old store keeps its contents and says when it was set aside', () => {
 })
 
 test('the journal files move too, or they would be read against the new store', () => {
-  expect(databaseSidecars).toEqual(['-wal', '-shm'])
+  expect(databaseSidecars).toEqual(['-wal', '-shm', '-journal'])
+})
+
+test('permission-denied SQLite and POSIX errors trigger container fallback', () => {
+  for (const code of ['SQLITE_CANTOPEN', 'SQLITE_PERM', 'SQLITE_READONLY', 'SQLITE_AUTH', 'EACCES', 'EPERM'])
+    expect(isPermissionDeniedError({ code })).toBe(true)
+  for (const reason of [{ code: 'SQLITE_FULL' }, { code: 'ENOENT' }, new Error('other'), null])
+    expect(isPermissionDeniedError(reason)).toBe(false)
 })
 
 test('the notice names the file, so the old history can be found again', () => {

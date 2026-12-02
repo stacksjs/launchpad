@@ -20,11 +20,12 @@ export function createApplicationDiscovery(roots = ['/Applications', '/System/Ap
   let scannedAt = 0
   let revision = 0
   let scannedRevision = -1
+  let closed = false
   const watchers = new Map<string, FSWatcher>()
   const metadata = new Map<string, ReturnType<typeof readApplicationMetadata>>()
   const maxAge = options.maxAgeMs ?? 30000
   function observe(root: string) {
-    if (watchers.has(root)) return false
+    if (closed || watchers.has(root)) return false
     try {
       // Watch only discovery directories, never entire app resource trees.
       const watcher = watch(root, (_event, filename) => {
@@ -57,8 +58,9 @@ export function createApplicationDiscovery(roots = ['/Applications', '/System/Ap
       const apps = new Map<string, Result>()
       const neededWatchers = new Set(roots)
       const directories = [...new Set(roots)].map(path => ({ path, depth: 0 }))
-      while (directories.length) {
+      while (directories.length && !closed) {
         await Promise.all(directories.splice(0, 4).map(async ({ path: root, depth }) => {
+          if (closed) return
           if (options.watch) {
             neededWatchers.add(root)
             observe(root)
@@ -90,7 +92,14 @@ export function createApplicationDiscovery(roots = ['/Applications', '/System/Ap
         watcher.close()
         watchers.delete(path)
       }
-      snapshot = [...apps.values()].sort((a, b) => a.title.localeCompare(b.title) || a.key.localeCompare(b.key))
+      const sorted = [...apps.values()].sort((a, b) => a.title.localeCompare(b.title) || a.key.localeCompare(b.key))
+      if (closed) {
+        for (const watcher of watchers.values()) watcher.close()
+        watchers.clear()
+        metadata.clear()
+        return sorted
+      }
+      snapshot = sorted
       scannedAt = performance.now()
       scannedRevision = scanningRevision
       if (revision !== scanningRevision) metadata.clear()
@@ -99,6 +108,7 @@ export function createApplicationDiscovery(roots = ['/Applications', '/System/Ap
     return pending
   }
   return Object.assign(discover, { close: () => {
+    closed = true
     for (const watcher of watchers.values()) watcher.close()
     watchers.clear()
     metadata.clear()
