@@ -1,8 +1,8 @@
 # Scout mark
 
 The Scout mark is original artwork. Two focus corners frame a navigation
-pointer and a bright waypoint. The color artwork pairs warm paper and orange
-on a charcoal tile. The menu bar uses the same shapes as a macOS template image.
+pointer and a bright waypoint. The color artwork pairs ice blue and sky blue
+on a deep navy tile. The menu bar uses the same shapes as a macOS template image.
 
 The app uses Framework7 Icons through
 Iconify. Framework7 Icons is copyright Vladimir Kharlampidi and is available

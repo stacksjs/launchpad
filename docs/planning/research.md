@@ -49,13 +49,13 @@ An App Store Connect app record is required before uploading. Apple documents cr
 
 The current Craft source already implements Carbon global shortcuts. Reuse `craft.shortcuts.register(id, 'Cmd+Space')`, `onPressed`, `onError`, `list` and cleanup. The registration Promise means the message was posted, not that macOS reserved the shortcut. Install error handling before registering, verify the registry and test an actual physical shortcut while another app is frontmost. Quit Raycast under the user's authorization before this test; detect any remaining Spotlight conflict instead of silently remapping system preferences.
 
-Evidence: [public shortcut types](/Users/chris/Code/Tools/craft/packages/typescript/src/types.ts:1694), [Carbon native implementation](/Users/chris/Code/Tools/craft/packages/zig/src/macos_hotkey.zig:1), [shortcut bridge](/Users/chris/Code/Tools/craft/packages/zig/src/bridge_shortcuts.zig:1). Craft's native unit test dispatches a constructed Carbon event through the real event handler; that is useful implementation evidence but does not replace actual cross-app acceptance testing.
+Evidence: Craft `packages/typescript/src/types.ts`, `packages/zig/src/macos_hotkey.zig`, and `packages/zig/src/bridge_shortcuts.zig`. Craft's native unit test dispatches a constructed Carbon event through the real event handler; that is useful implementation evidence but does not replace actual cross-app acceptance testing.
 
-The existing macOS clipboard `readText` implementation immediately reads `stringForType:` and logs returned text at debug level. A privacy-aware history feature warrants a core improvement: expose permission state, change count and sensitive-format metadata, stop reading when denied, remove content logging, and distinguish permission failure from an empty clipboard. [Clipboard bridge](/Users/chris/Code/Tools/craft/packages/zig/src/bridge_clipboard.zig:200)
+The existing macOS clipboard `readText` implementation immediately reads `stringForType:` and logs returned text at debug level. A privacy-aware history feature warrants a core improvement: expose permission state, change count and sensitive-format metadata, stop reading when denied, remove content logging, and distinguish permission failure from an empty clipboard (`packages/zig/src/bridge_clipboard.zig`).
 
 ## Existing Pantry automation and reusable gaps
 
-The user-mentioned Tools location is absent. The active Pantry checkout is `/Users/chris/Code/pantry`, remote `pantry-pm/pantry`.
+The active Pantry source repository is `pantry-pm/pantry`.
 
 | Existing module | Reuse |
 | --- | --- |
@@ -68,7 +68,7 @@ The user-mentioned Tools location is absent. The active Pantry checkout is `/Use
 | `native/release-app-store.ts` | Package-signature validation, Apple validation/upload and checksum/delivery receipts. |
 | `.github/workflows/native-app.yml` | Reusable macOS checks/release workflow with the encrypted production environment key as its declared secret. |
 
-`provisionMacApp` explicitly reports initial App Store Connect app-record creation as a manual Apple step, because its supported public API has no app-creation endpoint. Complete that through the existing Dia session. Do not invent private Apple endpoints. After creation, Pantry can manage subsequent supported metadata and release operations. [Provisioning implementation](/Users/chris/Code/pantry/packages/ts-pantry/src/app-store-connect.ts:790)
+`provisionMacApp` explicitly reports initial App Store Connect app-record creation as a manual Apple step, because its supported public API has no app-creation endpoint. Complete that through App Store Connect. Do not invent private Apple endpoints. After creation, Pantry can manage subsequent supported metadata and release operations (`packages/ts-pantry/src/app-store-connect.ts`).
 
 The native pipeline qualifies a Developer ID build of the same application before preparing its Store-signed package. A Store distribution profile is validated structurally and through Apple tooling, because it is not a locally runnable signing profile. Buddy's native Apple commands now use the shared Pantry publisher for packaging, upload, build processing and review preparation. [Native release pipeline](https://github.com/pantry-pm/pantry/blob/v0.11.138/packages/ts-pantry/src/native/pipeline.ts)
 

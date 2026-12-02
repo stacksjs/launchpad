@@ -1,6 +1,6 @@
 # Scout privacy policy
 
-Effective November 2, 2026.
+Effective December 2, 2026.
 
 Scout stores your quicklinks, snippets, favorites, clipboard history and launcher activity in a local SQLite database on this Mac. No Stacks account or hosted API is required. Scout does not upload this database to Stacks, run advertising or include an external analytics SDK.
 
@@ -18,11 +18,17 @@ History keeps at most 200 entries and removes entries older than the selected 1,
 
 Local activity records process sessions, palette opens, time the app runs in the background, time the palette is open, successful app and link opens, action types, command categories, application names, timestamps, timezone offsets, app version and command latency. Pantry install receipts additionally retain package identifiers, package types, success or failure, request/start/finish times and job IDs. Recording preference intervals let Scout exclude jobs that cross a paused period and prevent cleared jobs from reappearing. Install output, error messages and connection tokens are excluded from usage records. Running and visible time are checkpointed in cumulative daily records, with long sleep or suspension gaps excluded. These records support counts, active days, streaks and a future year review. They exclude search queries, URLs, file paths, clipboard text and snippet contents. They stay on this Mac and are separate from clipboard history. Turn off Record local usage to stop new records, or choose Clear usage history to remove retained events, time totals, install receipts and recording intervals. Command ranking also maintains local favorites and execution counts.
 
-## Files, windows, contacts and calendar
+## Files, windows, contacts, calendar, music, bookmarks and 1Password
 
 File search asks macOS Spotlight for file names in your home folder and shows the matches. The names are never saved, sent anywhere, ranked by use or recorded in activity. You can turn file search off in Settings.
 
-The Windows, People and Calendar tabs ask the apps that own that information through macOS scripting. Windows uses the Accessibility permission to list and raise windows. Contacts and Calendar use the Automation permission, which macOS asks you to approve the first time. Window titles, contact details and event titles are held in memory while you use the tab and are not written to the local database, sent anywhere or included in usage records. A contact's email address or phone number is copied only when you choose Copy. You can revoke these permissions at any time in System Settings under Privacy & Security.
+The Windows, People, Calendar and Music modes ask the apps that own that information through macOS scripting. Windows uses the Accessibility permission to list and raise windows. Contacts, Calendar and Music use the Automation permission, which macOS asks you to approve the first time. Window titles, contact details, event titles and Music library matches are held in memory while you use the mode and are not written to the local database, sent anywhere or included in usage records. A contact's email address or phone number is copied only when you choose Copy. You can revoke these permissions at any time in System Settings under Privacy & Security.
+
+Browser bookmark search is off until you select one or more Chromium-based browsers (Chrome, Brave, Edge, Vivaldi, Chromium or Arc) in Settings. Scout reads those local bookmark files read-only into memory so you can search them; it never modifies browser profiles or uploads bookmarks.
+
+Saved 1Password login search is off until you enable it in Settings. When enabled, Scout runs `op item list --format json --cache` through the locally installed 1Password CLI to display item titles, vaults, site URLs and identifiers in memory. Scout never runs commands that read secrets or vault fields, never stores vault items, and hands the selected identifier back to 1Password to open.
+
+Full text preview (`Command + Y`) renders standalone Markdown image links over HTTPS only (excluding localhost and private network addresses) with `referrerpolicy="no-referrer"`, so no referrer header is sent when viewing a preview.
 
 Pasting a snippet into another app is off until you enable it. It copies the snippet and sends the Command V keystroke to the app that was in front, which needs the Accessibility permission. Snippet placeholders read the clipboard only when a snippet contains `{clipboard}`.
 

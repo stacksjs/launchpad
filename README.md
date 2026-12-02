@@ -39,7 +39,7 @@ Or [download the latest release](https://github.com/stacksjs/launchpad/releases/
 
 Open Scout once, then press **Command + Space** from another app to start typing. Use the arrow keys to select a result and Return to open or copy it. Escape or clicking outside dismisses the palette.
 
-Scout lives in the menu bar with no Dock or app-switcher icon. First launch opens General settings, where you can opt into **Launch at login**. Later starts stay hidden until you open the palette. Click the Command symbol to open it, or right-click for support, updates, community links, settings and diagnostics.
+Scout lives in the menu bar with no Dock or app-switcher icon. First launch opens General settings, where you can opt into **Launch at login**. Later starts stay hidden until you open the palette. Click the Scout icon in the menu bar to open it, or right-click for support, updates, community links, settings and diagnostics.
 
 Software Update in Settings checks for and downloads verified updates automatically. You choose when to install and restart. Automatic Updates can be turned off on this Mac.
 
@@ -62,13 +62,16 @@ If another launcher owns Command + Space, quit it or reassign its shortcut befor
 | **Bookmarks** | Search the bookmarks already saved in Chrome, Brave, Edge, Vivaldi, Chromium or Arc, across every profile. Choose which browsers in Settings. Read only. |
 | **Windows** | List and switch between open windows. Needs the Accessibility permission. |
 | **People and Calendar** | Look up contacts and see the next two weeks of events from the Contacts and Calendar apps. They ask for Automation permission, and nothing they find is saved. |
+| **Music** | See what is playing, toggle playback, and search your Apple Music library by track, artist or album. |
+| **1Password** | Optionally list saved login titles and URLs via the 1Password CLI (`op`) without ever reading secrets; choosing one opens it in 1Password. |
 | **Extensions** | Install packs of quicklinks and snippets from a JSON file in Settings. Extensions are data only: they cannot run code, use the network or read files. |
-| **Calculator** | Calculate locally with parentheses, powers, percentages, `×`, `÷` and thousands separators such as `1,250`, then copy the answer. |
+| **Calculator** | Calculate locally with parentheses, powers, percentages, `×`, `÷`, `−` and thousands separators such as `1,250`, then copy the answer. |
 | **Clipboard History** | Search and preview saved text, with opt-in recording, retention controls and individual deletion. |
 | **GitHub** | Search repositories, issues and pull requests, or check assigned issues, review requests and notifications. |
 | **Pantry** | Browse apps, CLI tools, libraries and fonts, inspect upstream details, and request installs from the Pantry CLI. |
 | **Local usage** | See app sessions, palette time, app and link opens, commands and Pantry install totals. These records prepare for a future year review. |
-| **Appearance** | Choose System, Light or Dark in Settings. |
+| **Appearance and themes** | Choose System, Light or Dark, or create, edit and share custom light/dark themes and typography in Settings. |
+| **Settings sync** | Export your commands, themes, extensions, favorites and preferences to one JSON file, review conflicts before importing, or keep a copy updated in a folder you choose. |
 
 **All shows your installed tools.** Suggested brings together favorites and recently used apps and commands using only local records. Scroll through the full list without a Show more button. Installed Pantry packages sit alongside Mac apps and saved commands. The Pantry tab shows the full discovery catalog. Ordinary launcher search matches package identities; descriptions are searchable on the Pantry page.
 
@@ -112,10 +115,11 @@ To enable uninstall on an existing connection, run `pantry upgrade` and `pantry 
 | <kbd>⌘</kbd> <kbd>E</kbd> | Edit the selected saved command |
 | <kbd>⌘</kbd> <kbd>G</kbd> | Open GitHub search |
 | <kbd>⌘</kbd> <kbd>L</kbd> | Show the selected result in large type |
+| <kbd>⌘</kbd> <kbd>Y</kbd> | Show full text preview for a long snippet or clipboard entry |
 | <kbd>⌘</kbd> <kbd>↑</kbd> | Step out to the enclosing folder while browsing |
-| <kbd>⌘</kbd> <kbd>]</kbd> / <kbd>⌘</kbd> <kbd>[</kbd> | Next or previous tab |
-| <kbd>⌘</kbd> <kbd>Return</kbd> | Reveal the selected file in Finder |
-| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>C</kbd> | Copy a file's path, or a contact's email or phone |
+| <kbd>⌘</kbd> <kbd>]</kbd> / <kbd>⌘</kbd> <kbd>[</kbd> | Next or previous mode |
+| <kbd>⌘</kbd> <kbd>Return</kbd> | Reveal the selected file in Finder, or copy and keep browsing in Clipboard History |
+| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>C</kbd> | Copy a file's path, a bookmark's URL, or a contact's email or phone |
 | <kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>V</kbd> | Open Clipboard History |
 | <kbd>⌘</kbd> <kbd>,</kbd> | Open Settings |
 | <kbd>Escape</kbd> | Dismiss the palette |
@@ -165,7 +169,7 @@ bun install --frozen-lockfile
 
 ### How it fits together
 
-[Stacks](https://stacksjs.com) provides the model API and application tooling. [stx](https://github.com/stacksjs/stx) and ts-css render the interface; [Craft](https://github.com/home-lang/craft) supplies the native window, menu bar, global shortcut, application icons, clipboard and Keychain bridge. The backend ships with the app and uses an authenticated loopback session. Direct and Store packages use the macOS sandbox.
+[Stacks](https://stacksjs.com) provides the model API and application tooling. [stx](https://github.com/stacksjs/stx) and ts-css render the interface; [Craft](https://github.com/home-lang/craft) supplies the native window, menu bar, global shortcut, application icons, clipboard and Keychain bridge. The backend ships with the app and uses an authenticated loopback session. App Store packages use the macOS App Sandbox; direct downloads use Developer ID signing and hardened runtime so the native updater can replace the app bundle.
 
 | Path | Responsibility |
 | --- | --- |
@@ -220,7 +224,7 @@ The [v1 plan](docs/planning/v1.md), [research](docs/planning/research.md) and [c
 
 ## License and credits
 
-Scout declares the MIT license in [package.json](package.json). Bundled [fonts](assets/fonts/LICENSE.txt) and the [Command mark's source artwork](assets/brand/NOTICE.md) retain their respective notices.
+Scout declares the MIT license in [package.json](package.json). Bundled [fonts](assets/fonts/LICENSE.txt) and the [Scout mark's source artwork](assets/brand/NOTICE.md) retain their respective notices.
 
 ## Website subscription service
 

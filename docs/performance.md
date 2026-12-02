@@ -47,7 +47,7 @@ available when backspacing expands a narrow or empty search, avoiding new row
 construction. Source-data changes reset parked contents, including clipboard
 clearing and GitHub disconnection. Fixed-height spacers retain the full scroll
 range. Item bindings, absolute indexes, selection, actions and accessibility
-positions update together. Keyboard navigation and Show more still address the
+positions update together. Keyboard navigation and continuous scrolling address the
 full result list. Scroll anchoring is disabled so recycled rows cannot shift the
 selected result out of view. Caching search alone did not avoid the cost of
 updating 100 mounted rows on each keystroke.
@@ -207,7 +207,7 @@ of 1,204 input events across all seven categories measured:
 
 Each input checks that the visible rows match the current query state and that
 no new result-row nodes are created. The fixture also checks rapid keyboard
-navigation, Show more, bottom-of-list scrolling, current-row actions, clearing
+navigation, bottom-of-list scrolling, current-row actions, clearing
 parked contents, and reranking an already-cached `M` query after changing launch
 frequency. A database test verifies history after reopening the native database.
 GitHub HTTP responses are simulated locally to verify debouncing, cancellation
