@@ -183,4 +183,7 @@ test('launchApplication prefers the background backend, propagates explicit fail
 
   await launchApplication('/Applications/Safari.app', async path => { fallbacks.push(path) }, (async () => { throw new TypeError('offline') }) as unknown as typeof fetch)
   expect(fallbacks).toEqual(['/Applications/GitHub Desktop.app', '/Applications/Safari.app'])
+
+  await launchApplication('/Applications/Notes.app', async path => { fallbacks.push(path) }, (async () => Response.json({ data: [] })) as unknown as typeof fetch)
+  expect(fallbacks).toEqual(['/Applications/GitHub Desktop.app', '/Applications/Safari.app', '/Applications/Notes.app'])
 })

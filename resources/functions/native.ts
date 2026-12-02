@@ -203,8 +203,8 @@ export async function launchApplication(
     }
     catch { response = null }
     if (response) {
-      if (response.ok) return
       const data = await response.json().catch(() => null) as { launched?: boolean, error?: string } | null
+      if (response.ok && data?.launched === true) return
       if (data && data.launched === false) throw new Error(data.error || 'Application could not be opened.')
     }
   }
