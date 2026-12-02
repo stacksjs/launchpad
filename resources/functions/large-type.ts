@@ -32,11 +32,24 @@ export function largeTypeText(item: Pick<Result, 'kind' | 'title' | 'content'> |
 export function largeTypeFontSize(text: string, width: number, height: number): number {
   const content = (text || '').trim()
   if (!content || width <= 0 || height <= 0) return minLargeTypeSize
-  for (let size = maxLargeTypeSize; size > minLargeTypeSize; size--) {
+  const lineLengths = content.split('\n').map(line => Array.from(line).length)
+  const fits = (size: number) => {
     const perLine = Math.floor(width / (size * charWidthRatio))
-    if (perLine < 1) continue
-    const lines = content.split('\n').reduce((total, line) => total + Math.max(1, Math.ceil(line.length / perLine)), 0)
-    if (lines * size * lineHeightRatio <= height) return size
+    if (perLine < 1) return false
+    let lines = 0
+    for (const length of lineLengths) lines += Math.max(1, Math.ceil(length / perLine))
+    return lines * size * lineHeightRatio <= height
   }
-  return minLargeTypeSize
+  let low = minLargeTypeSize
+  let high = maxLargeTypeSize
+  let best = minLargeTypeSize
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    if (fits(mid)) {
+      best = mid
+      low = mid + 1
+    }
+    else high = mid - 1
+  }
+  return best
 }

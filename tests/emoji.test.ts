@@ -34,6 +34,7 @@ test('familiar words find the expected emoji first', () => {
 
 test('a leading colon switches to emoji search', () => {
   expect(emojiQuery(':rocket')).toBe('rocket')
+  expect(emojiQuery(':rocket:')).toBe('rocket')
   expect(emojiQuery('  : smile ')).toBe('smile')
   expect(emojiQuery(':')).toBe('')
   expect(emojiQuery('rocket')).toBeNull()

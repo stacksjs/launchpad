@@ -104,6 +104,8 @@ test('a shared theme is checked rather than quietly corrected', () => {
   expect(errorsFor(JSON.stringify({ light: 'blue' }))).toEqual(['"light" is a set of colours.'])
   expect(errorsFor(JSON.stringify({ light: { surface: 'red' } }))[0]).toContain('not a hex colour')
   expect(errorsFor(JSON.stringify({ light: { nonsense: '#fff' } }))[0]).toContain('not a colour this palette uses')
+  expect(errorsFor(JSON.stringify({ light: { surface: '#fff' }, font: 'Menlo' }))[0]).toContain('"font"')
+  expect(errorsFor('x'.repeat(50_001))[0]).toContain('too large')
   // A document full of mistakes reports a readable number of them, not one per token.
   expect(errorsFor(JSON.stringify({ light: Object.fromEntries(themeTokens.map(token => [token, 'red'])) })).length).toBeLessThanOrEqual(8)
 })

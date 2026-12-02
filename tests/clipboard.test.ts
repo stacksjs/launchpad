@@ -93,4 +93,6 @@ test('clipboard snippet names obey the command model limit without splitting emo
   expect(clipboardSnippetTitle('a' + '😀'.repeat(100))).toBe('a' + '😀'.repeat(59))
   expect(clipboardSnippetTitle('Saved\ntext')).toBe('Saved text')
   expect(clipboardSnippetTitle('   ')).toBe('Clipboard snippet')
+  expect(clipboardTitle(`${' '.repeat(500)}hello`)).toBe('hello')
+  expect(/[\uD800-\uDFFF]/.test(clipboardTitle(`${'a'.repeat(399)}🚀`))).toBe(false)
 })

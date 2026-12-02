@@ -26,11 +26,14 @@ export const maxDetailLength = 20000
 /** Enough blocks to read, few enough that one paste cannot stall the window. */
 export const maxDetailBlocks = 300
 
-/** Only what a browser can fetch. A `data:` or `file:` image would carry content the palette never vetted. */
+/** Only public HTTPS images. Local, loopback and non-HTTPS URLs stay as plain text. */
 function imageUrl(url: string): string | null {
   try {
     const parsed = new URL(url)
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null
+    if (parsed.protocol !== 'https:') return null
+    const host = parsed.hostname.toLowerCase()
+    if (host === 'localhost' || host.endsWith('.local') || /^127\.|^10\.|^192\.168\.|^169\.254\.|^\[?::1\]?$|^0\.0\.0\.0$/.test(host)) return null
+    return parsed.href
   }
   catch { return null }
 }
@@ -56,12 +59,12 @@ export function parseDetail(text: string): DetailBlock[] {
   }
   for (let index = 0; index < lines.length && blocks.length < maxDetailBlocks; index++) {
     const line = lines[index]!
-    const fence = /^```\s*([\w+-]*)\s*$/.exec(line.trim())
+    const fence = /^```\s*([\w+#.-]*)\s*$/.exec(line.trim())
     if (fence) {
       flush()
       const body: string[] = []
       index++
-      while (index < lines.length && !/^```/.test(lines[index]!.trim())) body.push(lines[index++]!)
+      while (index < lines.length && !/^```\s*$/.test(lines[index]!.trim())) body.push(lines[index++]!)
       blocks.push({ kind: 'code', text: body.join('\n'), language: fence[1] ?? '' })
       continue
     }
@@ -84,7 +87,8 @@ export function parseDetail(text: string): DetailBlock[] {
     const heading = headingAt(line)
     if (heading) {
       flush()
-      blocks.push({ kind: 'heading', level: heading[1]!.length as 1 | 2 | 3, text: heading[2]!.trim() })
+      const text = heading[2]!.trim()
+      if (text) blocks.push({ kind: 'heading', level: heading[1]!.length as 1 | 2 | 3, text })
       continue
     }
     if (/^\s*>\s?/.test(line)) {
@@ -92,7 +96,8 @@ export function parseDetail(text: string): DetailBlock[] {
       const body: string[] = []
       while (index < lines.length && /^\s*>\s?/.test(lines[index]!)) body.push(lines[index++]!.replace(/^\s*>\s?/, ''))
       index--
-      blocks.push({ kind: 'quote', text: body.join(' ').trim() })
+      const text = body.join(' ').trim()
+      if (text) blocks.push({ kind: 'quote', text })
       continue
     }
     const bullet = bulletAt(line)

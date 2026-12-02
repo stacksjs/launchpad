@@ -128,12 +128,15 @@ export function readStoredTheme(row: { name?: unknown, light?: unknown, dark?: u
 export function parseThemeDocument(text: string): { ok: true, theme: Theme } | { ok: false, errors: string[] } {
   const trimmed = (text || '').trim()
   if (!trimmed) return { ok: false, errors: ['Paste a theme first.'] }
+  if (trimmed.length > 50_000) return { ok: false, errors: ['That theme document is too large.'] }
   let parsed: unknown
   try { parsed = JSON.parse(trimmed) }
   catch { return { ok: false, errors: ['That is not valid JSON.'] } }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, errors: ['A theme is a JSON object.'] }
   const source = parsed as Record<string, unknown>
   const errors: string[] = []
+  if (source.font !== undefined && (!source.font || typeof source.font !== 'object' || Array.isArray(source.font)))
+    errors.push('"font" must be an object with optional family and size.')
   for (const mode of ['light', 'dark'] as const) {
     const colors = source[mode]
     if (colors === undefined) continue

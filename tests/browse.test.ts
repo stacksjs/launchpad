@@ -32,6 +32,10 @@ test('browsing stays inside the home directory', () => {
   expect(isWithin('/', home)).toBe(false)
   expect(isWithin('/Users/adam', home)).toBe(false)
   expect(isWithin('/etc/passwd', home)).toBe(false)
+  expect(isWithin('/Users/ada/../etc', home)).toBe(false)
+  expect(isWithin('/Users/ada/a/../b', home)).toBe(true)
+  expect(isWithin('/Users/ada', '/')).toBe(true)
+  expect(isWithin('', home)).toBe(false)
 })
 
 test('hidden items are left out, as file search already leaves them out', () => {

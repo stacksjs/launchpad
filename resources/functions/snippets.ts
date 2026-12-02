@@ -32,7 +32,7 @@ export async function expandSnippet(text: string, context: SnippetContext): Prom
   for (const match of text.matchAll(/\{\{(\w+)\}\}|\{(\w+)\}/g)) {
     output += text.slice(last, match.index)
     last = match.index + match[0].length
-    if (match[1]) output += `{${match[1]}}`
+    if (match[1] && Object.hasOwn(values, match[1])) output += `{${match[1]}}`
     else if (match[2] && Object.hasOwn(values, match[2])) output += await values[match[2]]!()
     else output += match[0]
   }

@@ -12,7 +12,10 @@ export function clipboardDecision(text: string | null | undefined): 'save' | 'em
 
 /** One line, at most 100 characters, never splitting an emoji or other surrogate pair. */
 export function clipboardTitle(content: string): string {
-  return Array.from(content.slice(0, 400).replace(/\s+/g, ' ').trim()).slice(0, 100).join('')
+  let slice = content.trimStart().slice(0, 400)
+  const last = slice.charCodeAt(slice.length - 1)
+  if (last >= 0xD800 && last <= 0xDBFF) slice = slice.slice(0, -1)
+  return Array.from(slice.replace(/\s+/g, ' ').trim()).slice(0, 100).join('')
 }
 
 function validTime(value: unknown): number {
@@ -29,7 +32,17 @@ export function clipboardCapturedAt(row: { capturedAt?: unknown, captured_at?: u
 export function clipboardResult(row: { id: number, content: string, capturedAt?: unknown, captured_at?: unknown, createdAt?: unknown, created_at?: unknown, sourceApp?: string, source_app?: string }): Result {
   const source = row.sourceApp || row.source_app || ''
   const capturedAt = clipboardCapturedAt(row)
-  return { key: `clipboard:${row.id}`, id: row.id, title: clipboardTitle(row.content), subtitle: source ? `Clipboard · ${source.split('.').pop()}` : 'Saved clipboard text', kind: 'clipboard', content: row.content, capturedAt, sourceApp: source }
+  return { key: `clipboard:${row.id}`, id: row.id, title: clipboardTitle(row.content), subtitle: source ? `Clipboard · ${clipboardSourceName(source)}` : 'Saved clipboard text', kind: 'clipboard', content: row.content, capturedAt, sourceApp: source }
+}
+
+const normalizedClipboardText = new WeakMap<Result, string>()
+function searchableClipboardText(item: Result): string {
+  let text = normalizedClipboardText.get(item)
+  if (text === undefined) {
+    text = normalizeSearchText(`${item.content}\n${item.sourceApp || ''}\n${item.sourceAppName || ''}\n${item.subtitle}`)
+    normalizedClipboardText.set(item, text)
+  }
+  return text
 }
 
 /** History is chronological even when a match is starred or has been copied many times. Search all of the text. */
@@ -38,7 +51,7 @@ export function clipboardResults(items: readonly Result[], query = '', source = 
   return items.filter((item) => {
     if (item.kind !== 'clipboard' || (source !== 'all' && (item.sourceApp || '') !== source)) return false
     if (!words.length) return true
-    const text = normalizeSearchText(`${item.content}\n${item.sourceApp || ''}\n${item.sourceAppName || ''}\n${item.subtitle}`)
+    const text = searchableClipboardText(item)
     return words.every(word => text.includes(word))
   }).sort((a, b) => validTime(b.capturedAt) - validTime(a.capturedAt) || (b.id ?? 0) - (a.id ?? 0) || b.key.localeCompare(a.key, undefined, { numeric: true }))
 }

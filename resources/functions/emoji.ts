@@ -19,8 +19,8 @@ export function emojiResults(records: Record<string, UsageRecord | undefined> = 
   })
 }
 
-/** `:rocket` searches only emoji. Returns the text after the colon, or null when the query is not an emoji search. */
+/** `:rocket` or `:rocket:` searches only emoji. Returns the text after the colon, or null when the query is not an emoji search. */
 export function emojiQuery(input: string): string | null {
   const text = input.trimStart()
-  return text.startsWith(':') ? text.slice(1).trim() : null
+  return text.startsWith(':') ? text.slice(1).trim().replace(/:$/, '').trim() : null
 }

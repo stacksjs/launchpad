@@ -45,10 +45,12 @@ test('both kinds of list are gathered into one block', () => {
 test('an image is kept only when a browser could fetch it', () => {
   expect(parseDetail('![a cat](https://example.com/cat.png)')).toEqual([{ kind: 'image', url: 'https://example.com/cat.png', alt: 'a cat' }])
   // A data: or file: image would carry content the palette never vetted, so it stays as the text it was.
-  for (const bad of ['data:image/png;base64,AAAA', 'file:///etc/passwd', 'javascript:alert(1)']) {
+  for (const bad of ['data:image/png;base64,AAAA', 'file:///etc/passwd', 'javascript:alert(1)', 'http://example.com/a.png', 'https://127.0.0.1/a.png', 'https://localhost/a.png']) {
     const blocks = parseDetail(`![x](${bad})`)
     expect(blocks[0]!.kind).toBe('paragraph')
   }
+  expect(parseDetail('```c#\nvar x = 1;\n```')[0]).toEqual({ kind: 'code', text: 'var x = 1;', language: 'c#' })
+  expect(parseDetail('#   \n>   ')).toEqual([])
 })
 
 test('a document far too long is read from its beginning, and never without bound', () => {

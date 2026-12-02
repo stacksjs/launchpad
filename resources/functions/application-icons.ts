@@ -3,15 +3,37 @@ import type { Result } from './search'
 
 /** Visible rows first, then three screens ahead, then behind, then the remaining results for warm scrolling. */
 export function iconPrefetchPaths(results: readonly Result[], scrollTop = 0, height = 450, direction: 1 | -1 = 1): string[] {
+  if (!results.length) return []
   const top = Number.isFinite(scrollTop) ? Math.max(0, scrollTop) : 0
   const size = Number.isFinite(height) ? Math.max(resultRowHeight, height) : 450
   const first = Math.min(results.length, Math.floor(top / resultRowHeight))
   const count = Math.ceil(size / resultRowHeight)
   const end = Math.min(results.length, Math.ceil((top + size) / resultRowHeight))
-  const before = results.slice(Math.max(0, first - count * 3), first).reverse()
-  const after = results.slice(end, end + count * 3)
-  const ordered = [...results.slice(first, end), ...(direction === 1 ? after : before), ...(direction === 1 ? before : after), ...results]
-  return [...new Set(ordered.flatMap(item => !item.icon && item.kind === 'application' ? [item.content] : !item.icon && item.kind === 'clipboard' && item.sourceAppPath ? [item.sourceAppPath] : []))]
+  const beforeStart = Math.max(0, first - count * 3)
+  const afterEnd = Math.min(results.length, end + count * 3)
+  const paths = new Set<string>()
+  const add = (item: Result | undefined) => {
+    if (!item || item.icon) return
+    if (item.kind === 'application' && item.content) paths.add(item.content)
+    else if (item.kind === 'clipboard' && item.sourceAppPath) paths.add(item.sourceAppPath)
+  }
+  const addForward = (from: number, to: number) => {
+    for (let i = from; i < to; i++) add(results[i])
+  }
+  const addReverse = (from: number, to: number) => {
+    for (let i = to - 1; i >= from; i--) add(results[i])
+  }
+  addForward(first, end)
+  if (direction === 1) {
+    addForward(end, afterEnd)
+    addReverse(beforeStart, first)
+  }
+  else {
+    addReverse(beforeStart, first)
+    addForward(end, afterEnd)
+  }
+  addForward(0, results.length)
+  return [...paths]
 }
 
 /** Prepare an image before publishing its URL, so painting a prefetched row does not start image decoding. */

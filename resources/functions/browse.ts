@@ -10,10 +10,15 @@ export interface BrowseEntry { name: string, path: string, isDirectory: boolean 
 /** A listing longer than this stops being readable, and the palette shows a window of it anyway. */
 export const maxBrowseEntries = 1000
 
-/** Trailing separators make two spellings of one directory, so every path is compared in one form. */
+/** Trailing separators, duplicate slashes and dot segments resolve to one canonical path. */
 export function normalizePath(path: string): string {
-  const trimmed = (path || '').replace(/\/+$/, '')
-  return trimmed || '/'
+  const parts: string[] = []
+  for (const segment of (path || '').split('/')) {
+    if (!segment || segment === '.') continue
+    if (segment === '..') parts.pop()
+    else parts.push(segment)
+  }
+  return parts.length ? `/${parts.join('/')}` : '/'
 }
 
 /** The folder holding this one. The root holds itself, so stepping up from it stays put. */
@@ -29,8 +34,10 @@ export function parentPath(path: string): string {
  * the system is both a surprise and, in the sandboxed build, a wall.
  */
 export function isWithin(path: string, root: string): boolean {
+  if (!path || !root) return false
   const target = normalizePath(path)
   const base = normalizePath(root)
+  if (base === '/') return target.startsWith('/')
   return target === base || target.startsWith(`${base}/`)
 }
 
@@ -39,11 +46,13 @@ export function visibleEntries(entries: readonly BrowseEntry[]): BrowseEntry[] {
   return entries.filter(entry => entry.name && !entry.name.startsWith('.'))
 }
 
+const entryCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
+
 /** Folders first, then files, each by name, which is how a file list is normally read. */
 export function sortEntries(entries: readonly BrowseEntry[]): BrowseEntry[] {
   return [...entries].sort((left, right) => {
     if (left.isDirectory !== right.isDirectory) return left.isDirectory ? -1 : 1
-    return left.name.localeCompare(right.name, undefined, { sensitivity: 'base', numeric: true })
+    return entryCollator.compare(left.name, right.name)
   })
 }
 

@@ -18,6 +18,7 @@ test('placeholders fill in local time with zero padding', async () => {
 test('escaped and unknown placeholders stay exactly as typed', async () => {
   const { value } = context()
   expect(await expandSnippet('literal {{date}} and {name} and {} and {a b} and {date', value)).toBe('literal {date} and {name} and {} and {a b} and {date')
+  expect(await expandSnippet('template {{user}} and {{title}}', value)).toBe('template {{user}} and {{title}}')
   expect(await expandSnippet('no placeholders at all', value)).toBe('no placeholders at all')
   expect(await expandSnippet('', value)).toBe('')
   expect(await expandSnippet('{constructor} {__proto__} {toString}', value)).toBe('{constructor} {__proto__} {toString}')
