@@ -115,7 +115,7 @@ const readTheme = (row: unknown): TransferTheme | null => {
   const name = text(source?.name, 60)
   const light = text(source?.light, 2000)
   const dark = text(source?.dark, 2000)
-  if (!name?.trim() || !light || !dark) return null
+  if (!name?.trim() || !light || light.length < 2 || !dark || dark.length < 2) return null
   return { name, light, dark, font: text(source.font, 300) ?? '' }
 }
 
@@ -123,7 +123,7 @@ const readExtension = (row: unknown): TransferExtension | null => {
   const source = row as Partial<TransferExtension>
   const name = text(source?.name, 60)
   const manifest = text(source?.manifest, 100000)
-  if (!name?.trim() || !manifest) return null
+  if (!name?.trim() || !manifest || manifest.length < 2) return null
   return { name, manifest, enabled: source.enabled !== false }
 }
 
@@ -155,8 +155,9 @@ const readers: Record<TransferKind, (row: unknown) => TransferRow | null> = {
 function clean<T extends TransferRow>(kind: TransferKind, rows: readonly unknown[], max: number): T[] {
   const seen = new Set<string>()
   const kept: T[] = []
-  for (const row of rows.slice(0, max)) {
-    const value = readers[kind](row) as T | null
+  const scanLimit = Math.max(max * 10, 50_000)
+  for (let i = 0; i < rows.length && i < scanLimit && kept.length < max; i++) {
+    const value = readers[kind](rows[i]) as T | null
     if (!value) continue
     const id = identity(kind, value)
     if (seen.has(id)) continue
@@ -342,7 +343,7 @@ export function describePlan(plan: MergePlan): string {
 
 /** The name an export is given, so a folder watched by a syncing service ends up with one file per Mac. */
 export function documentName(machine: string): string {
-  const slug = machine.normalize('NFD').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').toLocaleLowerCase().slice(0, 40)
+  const slug = machine.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').toLocaleLowerCase().slice(0, 40).replace(/-+$/g, '')
   return slug ? `launchpad-${slug}.json` : 'launchpad-settings.json'
 }
 
@@ -362,7 +363,8 @@ export function readTransferSettings(value: string | undefined): TransferSetting
   try {
     const saved = JSON.parse(value || '{}') as { folder?: unknown }
     const folder = typeof saved?.folder === 'string' ? saved.folder.trim() : ''
-    return { folder: folder.startsWith('/') && folder.length <= 1024 ? folder : '' }
+    const valid = folder.startsWith('/') && folder.length > 1 && folder.length <= 1024 && !folder.includes('\0') && !folder.split('/').includes('..')
+    return { folder: valid ? folder : '' }
   }
   catch { return defaultTransferSettings }
 }

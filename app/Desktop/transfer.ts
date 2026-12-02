@@ -1,5 +1,7 @@
+import { rename, stat, unlink } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { isAbsolute } from 'node:path'
+import { getDatabase } from '@stacksjs/query-builder'
 import AppPreference from '../Models/AppPreference'
 import Command from '../Models/Command'
 import Extension from '../Models/Extension'
@@ -10,6 +12,7 @@ import {
   carriedPreferences,
   describeDifference,
   describePlan,
+  describeReport,
   documentName,
   folderPath,
   identity,
@@ -35,10 +38,10 @@ const maxBytes = 4 * 1024 * 1024
 const page = 1000
 
 /** Read a whole table by paging on the identifier, so one long table cannot be silently cut off at a page. */
-function allRows<T extends { id: number }>(fetch: (cursor: number) => T[]): T[] {
+async function allRows<T extends { id: number }>(fetch: (cursor: number) => T[] | Promise<T[]>): Promise<T[]> {
   const rows: T[] = []
   for (let cursor = 0; ;) {
-    const part = fetch(cursor)
+    const part = await fetch(cursor)
     rows.push(...part)
     if (part.length < page) return rows
     cursor = part.at(-1)!.id
@@ -47,11 +50,11 @@ function allRows<T extends { id: number }>(fetch: (cursor: number) => T[]): T[] 
 
 /** The configuration as it stands on this Mac, with the row identifiers an import needs to update anything. */
 async function readLocal(): Promise<{ source: TransferSource, ids: Map<string, number> }> {
-  const commands = allRows(cursor => Command.where('id', '>', cursor).orderBy('id').limit(page).get())
-  const themes = allRows(cursor => Theme.where('id', '>', cursor).orderBy('id').limit(page).get())
-  const extensions = allRows(cursor => Extension.where('id', '>', cursor).orderBy('id').limit(page).get())
-  const preferences = allRows(cursor => AppPreference.where('id', '>', cursor).orderBy('id').limit(page).get())
-  const favorites = allRows(cursor => LaunchRecord.where('id', '>', cursor).orderBy('id').limit(page).get())
+  const commands = await allRows(cursor => Command.where('id', '>', cursor).orderBy('id').limit(page).get())
+  const themes = await allRows(cursor => Theme.where('id', '>', cursor).orderBy('id').limit(page).get())
+  const extensions = await allRows(cursor => Extension.where('id', '>', cursor).orderBy('id').limit(page).get())
+  const preferences = await allRows(cursor => AppPreference.where('id', '>', cursor).orderBy('id').limit(page).get())
+  const favorites = await allRows(cursor => LaunchRecord.where('id', '>', cursor).orderBy('id').limit(page).get())
   const source: TransferSource = {
     commands: commands.map(row => ({ title: row.title, kind: row.kind, content: row.content, alias: row.alias ?? '', shortcut: row.shortcut ?? '' })),
     themes: themes.map(row => ({ name: row.name, light: row.light, dark: row.dark, font: row.font ?? '' })),
@@ -83,34 +86,46 @@ export interface ImportReport { added: number, replaced: number, unchanged: numb
  * chosen, and a favourite keeps its launch count either way — that number belongs to this Mac.
  */
 async function applyDocument(document: TransferDocument, choice: ConflictChoice): Promise<ImportReport> {
-  const { source, ids } = await readLocal()
-  const plan = planMerge(document, source)
-  const here = new Map<string, TransferRow>()
-  for (const entry of [...plan.conflicts]) here.set(`${entry.kind}:${identity(entry.kind, entry.row)}`, entry.mine)
-  let added = 0
-  let replaced = 0
-  const write = async (kind: TransferKind, row: TransferRow) => {
-    const key = `${kind}:${identity(kind, row)}`
-    const id = ids.get(key)
-    const existing = here.get(key)
-    if (id !== undefined && existing) {
-      if (!sameRow(kind, existing, row) && choice === 'theirs') {
-        await updateRow(kind, id, row)
+  const db = getDatabase() as { exec?: (sql: string) => void } | null
+  const inTransaction = Boolean(db?.exec)
+  if (inTransaction) db!.exec!('BEGIN IMMEDIATE')
+  try {
+    const { source, ids } = await readLocal()
+    const plan = planMerge(document, source)
+    let added = 0
+    let replaced = 0
+    for (const entry of plan.add) {
+      const key = `${entry.kind}:${identity(entry.kind, entry.row)}`
+      const id = ids.get(key)
+      // A LaunchRecord with only a launch count already has a row ID; update its favorite/aliases without losing counts.
+      if (entry.kind === 'favorite' && id !== undefined) {
+        await updateRow('favorite', id, entry.row)
+        added++
+        continue
+      }
+      if (id !== undefined) continue
+      await createRow(entry.kind, entry.row)
+      added++
+    }
+    if (choice === 'theirs') {
+      for (const entry of plan.conflicts) {
+        const key = `${entry.kind}:${identity(entry.kind, entry.row)}`
+        const id = ids.get(key)
+        if (id === undefined || sameRow(entry.kind, entry.mine, entry.row)) continue
+        await updateRow(entry.kind, id, entry.row)
         replaced++
       }
-      return
     }
-    if (id !== undefined) return
-    await createRow(kind, row)
-    added++
+    if (inTransaction) db!.exec!('COMMIT')
+    const report = { added, replaced, unchanged: plan.unchanged, conflicts: plan.conflicts.length }
+    return { ...report, summary: describeReport(report) }
   }
-  for (const entry of [...plan.add, ...plan.conflicts]) await write(entry.kind, entry.row)
-  return {
-    added,
-    replaced,
-    unchanged: plan.unchanged,
-    conflicts: plan.conflicts.length,
-    summary: describePlan(plan),
+  catch (reason) {
+    if (inTransaction) {
+      try { db!.exec!('ROLLBACK') }
+      catch { /* already rolled back */ }
+    }
+    throw reason
   }
 }
 
@@ -173,8 +188,8 @@ const refuse = (reason: string, status = 400) => Response.json({ error: reason }
 
 /** A path the person picked in a native dialog, which is still checked: an export writes, and writing the wrong thing is unrecoverable. */
 function checkPath(value: unknown): string | null {
-  if (typeof value !== 'string' || !value.trim() || value.length > 1024) return null
-  if (!isAbsolute(value) || value.includes('\0')) return null
+  if (typeof value !== 'string' || !value || value !== value.trim() || value.length > 1024) return null
+  if (!isAbsolute(value) || value.includes('\0') || value.split('/').includes('..')) return null
   return value
 }
 
@@ -182,15 +197,33 @@ export function createTransferApi(options: TransferPorts = {}) {
   const machine = options.machine ?? hostname
   const now = options.now ?? (() => new Date())
   const version = options.version ?? ''
+  let importQueue: Promise<unknown> = Promise.resolve()
+  const serializeImport = <T>(work: () => Promise<T>): Promise<T> => {
+    const task = importQueue.then(work)
+    importQueue = task.catch(() => {})
+    return task
+  }
   const read = options.read ?? (async (path: string) => {
-    const file = Bun.file(path)
-    const bytes = file.size
+    const info = await stat(path)
+    if (!info.isFile()) throw new Error('That file could not be read.')
+    if (info.size > maxBytes) throw new Error('That file is too large to be a Scout settings file.')
+    const text = await Bun.file(path).text()
+    const bytes = new TextEncoder().encode(text).length
     if (bytes > maxBytes) throw new Error('That file is too large to be a Scout settings file.')
-    return { text: await file.text(), bytes }
+    return { text, bytes }
   })
   const write = options.write ?? (async (path: string, text: string) => {
-    await Bun.write(path, text)
-    return new TextEncoder().encode(text).length
+    const bytes = new TextEncoder().encode(text).length
+    const temporary = `${path}.${crypto.randomUUID()}.tmp`
+    try {
+      await Bun.write(temporary, text)
+      await rename(temporary, path)
+      return bytes
+    }
+    catch (reason) {
+      await unlink(temporary).catch(() => {})
+      throw reason
+    }
   })
 
   async function document(): Promise<TransferDocument> {
@@ -200,7 +233,7 @@ export function createTransferApi(options: TransferPorts = {}) {
 
   return async (request: Request): Promise<Response | null> => {
     const { pathname } = new URL(request.url)
-    if (!pathname.startsWith('/api/transfer')) return null
+    if (pathname !== '/api/transfer' && !pathname.startsWith('/api/transfer/')) return null
     const headers = { 'cache-control': 'private, no-store' }
 
     if (pathname === '/api/transfer' && request.method === 'GET') {
@@ -209,9 +242,11 @@ export function createTransferApi(options: TransferPorts = {}) {
     }
 
     if (request.method !== 'POST') return refuse('Method not allowed', 405)
-    let body: Record<string, unknown>
-    try { body = await request.json() as Record<string, unknown> }
+    let raw: unknown
+    try { raw = await request.json() }
     catch { return refuse('Expected a JSON body.') }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return refuse('Expected a JSON object.')
+    const body = raw as Record<string, unknown>
     // A kept copy names its folder and lets the file be named here, so every Mac's copy is named the same way.
     const folder = checkPath(body.folder)
     const path = folder ? folderPath(folder, documentName(machine())) : checkPath(body.path)
@@ -248,7 +283,10 @@ export function createTransferApi(options: TransferPorts = {}) {
         }, { headers })
       }
       const choice: ConflictChoice = body.choice === 'theirs' ? 'theirs' : 'mine'
-      return Response.json({ data: await applyDocument(parsed.document, choice) }, { headers })
+      try {
+        return Response.json({ data: await serializeImport(() => applyDocument(parsed.document, choice)) }, { headers })
+      }
+      catch { return refuse('That settings file could not be imported.', 422) }
     }
 
     return refuse('Not found', 404)

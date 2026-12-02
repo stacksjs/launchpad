@@ -192,3 +192,44 @@ test('a theme conflict reports its colours as differing without dumping them', a
   const preview = await data(await post('/api/transfer/preview', { path: '/file.json' }))
   expect(preview.conflicts[0].differences).toEqual([{ field: 'dark', label: 'Dark colours', mine: '', theirs: '', opaque: true }])
 })
+
+test('importing a favorite for an already-launched app preserves launch counts and applies the favorite', async () => {
+  await seed()
+  written['/safari.json'] = JSON.stringify({
+    version: 1,
+    favorites: [{ key: '/Applications/Safari.app', aliases: 'web', favorite: true }],
+  })
+  const report = await data(await post('/api/transfer/import', { path: '/safari.json' }))
+  expect(report.added).toBe(1)
+  expect(report.summary).toBe('Imported · 1 added')
+  const safari = await LaunchRecord.where('key', '/Applications/Safari.app').first()
+  expect(safari).toMatchObject({ favorite: 1, aliases: 'web', launches: 412 })
+})
+
+test('non-object JSON bodies, traversal paths, and sibling prefixes are handled safely', async () => {
+  for (const body of ['null', '[]', '123']) {
+    const response = await api()(new Request('http://launchpad.test/api/transfer/export', { method: 'POST', headers: { 'content-type': 'application/json' }, body }))
+    expect(response?.status).toBe(400)
+  }
+  const traversal = await post('/api/transfer/export', { folder: '/Users/me/Dropbox/../../etc' })
+  expect(traversal?.status).toBe(400)
+  const sibling = await api()(new Request('http://launchpad.test/api/transfer-status'))
+  expect(sibling).toBeNull()
+})
+
+test('concurrent imports serialize cleanly without duplicating commands', async () => {
+  written['/concurrent.json'] = JSON.stringify({
+    version: 1,
+    commands: [{ title: 'Docs', kind: 'quicklink', content: 'https://example.com', alias: 'docs', shortcut: '' }],
+  })
+  const handler = api()
+  const run = () => handler(new Request('http://launchpad.test/api/transfer/import', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: '/concurrent.json' }),
+  }))
+  const [first, second] = await Promise.all([run(), run()])
+  expect(first?.status).toBe(200)
+  expect(second?.status).toBe(200)
+  expect(await Command.where('kind', 'quicklink').get()).toHaveLength(1)
+})

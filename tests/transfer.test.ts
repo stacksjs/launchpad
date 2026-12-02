@@ -175,3 +175,23 @@ test('whitespace in a value is flattened so one line stays one line', () => {
   const [difference] = describeDifference('command', { ...signature, content: 'Kind\n\nregards,\n  Glenn' }, signature)
   expect(difference!.mine).toBe('Kind regards, Glenn')
 })
+
+test('favorites past 5,000 non-favorite launch records are still exported, accented hostnames stay readable, and invalid sync paths are refused', () => {
+  const many = Array.from({ length: 5005 }, (_, i) => ({ key: `/Applications/App${i}.app`, favorite: false, aliases: '', launches: 1 }))
+  many.push({ key: '/Applications/Safari.app', favorite: true, aliases: 'web', launches: 10 })
+  const document = build({ favorites: many })
+  expect(document.favorites).toEqual([{ key: '/Applications/Safari.app', favorite: true, aliases: 'web' }])
+  expect(documentName("René's MacBook")).toBe('launchpad-rene-s-macbook.json')
+  expect(readTransferSettings('{"folder":"/"}')).toEqual({ folder: '' })
+  expect(readTransferSettings('{"folder":"/Users/me/../etc"}')).toEqual({ folder: '' })
+  const shortThemeAndExt = readDocument(JSON.stringify({
+    version: 1,
+    themes: [{ name: 'Bad', light: 'x', dark: '{}' }],
+    extensions: [{ name: 'Bad', manifest: 'x' }],
+  }))
+  expect(shortThemeAndExt.ok).toBe(true)
+  if (shortThemeAndExt.ok) {
+    expect(shortThemeAndExt.document.themes).toEqual([])
+    expect(shortThemeAndExt.document.extensions).toEqual([])
+  }
+})
