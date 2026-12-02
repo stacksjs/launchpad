@@ -36,7 +36,7 @@ test('existing addresses can join Scout with a stable list-specific unsubscribe 
 
 test('invalid addresses are refused before any model or provider work', async () => {
   const { ports, calls } = fixture()
-  for (const email of ['', 'missing-domain@', 'bad address@example.com', `${'a'.repeat(256)}@example.com`]) await expect(subscribeToLaunchpad(email, ports)).rejects.toThrow('valid email')
+  for (const email of ['', 'missing-domain@', 'bad address@example.com', 'a\0@example.com', 'a@example..com', 'a@.example.com', 'a@example.com.', `${'a'.repeat(256)}@example.com`]) await expect(subscribeToLaunchpad(email, ports)).rejects.toThrow('valid email')
   expect(calls).toEqual([])
 })
 

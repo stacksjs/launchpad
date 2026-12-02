@@ -190,3 +190,19 @@ test('successful and failed uninstalls never become installation receipts or act
   }
   finally { f.db.close() }
 })
+
+test('clearing history immediately starts a fresh recording period for subsequent Pantry installs', async () => {
+  const f = fixture()
+  try {
+    await f.api.checkpoint()
+    await f.api(new Request('http://localhost/api/activity-events', { method: 'DELETE' }))
+    f.advance(500)
+    // Requested 5ms before recordPantryJobs runs, with no intermediate checkpoint after DELETE.
+    const requestedAt = f.clock.now() - 5
+    await f.api.recordPantryJobs([job('cli', requestedAt, 'succeeded')])
+    const summary = await totals(f.api)
+    expect(await PantryInstallation.count()).toBe(1)
+    expect(summary.pantry.installed).toBe(1)
+  }
+  finally { f.db.close() }
+})

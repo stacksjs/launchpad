@@ -10,7 +10,8 @@ import type { PantryPackageKind, PantryReceiptSample } from '../../resources/fun
 import pkg from '../../package.json'
 
 type ModelApi = (request: Request) => Promise<Response | null>
-const badRequest = (message: string) => Response.json({ error: message }, { status: 422 })
+const noStore = { 'cache-control': 'private, no-store' }
+const badRequest = (message: string) => Response.json({ error: message }, { status: 422, headers: noStore })
 
 async function trackingEnabled() {
   const preference = await AppPreference.where('key', 'usage').first()
@@ -91,8 +92,8 @@ export function createActivityApi(modelApi: ModelApi, clock: { now?: () => numbe
       if (model) {
         const previous = toAttrs<Record<string, unknown>>(model)
         if (previous.action !== payload.action || previous.kind !== payload.kind || (previous.applicationName ?? previous.application_name) !== payload.applicationName || Number(previous.occurredAt ?? previous.occurred_at) !== payload.occurredAt || Number(previous.durationMs ?? previous.duration_ms) !== payload.durationMs || Number(previous.timezoneOffset ?? previous.timezone_offset) !== payload.timezoneOffset)
-          return Response.json({ error: 'This event ID already belongs to another activity.' }, { status: 409 })
-        return Response.json({ data: previous })
+          return Response.json({ error: 'This event ID already belongs to another activity.' }, { status: 409, headers: noStore })
+        return Response.json({ data: previous }, { headers: noStore })
       }
     }
     return response
@@ -204,10 +205,10 @@ export function createActivityApi(modelApi: ModelApi, clock: { now?: () => numbe
       return response
     }
     if (url.pathname === '/api/activity-summary' && request.method === 'GET') {
-      const year = Number(url.searchParams.get('year') || new Date().getFullYear())
+      const year = Number(url.searchParams.get('year') || new Date(now()).getFullYear())
       if (!Number.isInteger(year) || year < 1970 || year > 9999) return badRequest('Choose a valid year.')
       await checkpoint()
-      return Response.json({ data: await summary(year) }, { headers: { 'cache-control': 'private, no-store' } })
+      return Response.json({ data: await summary(year) }, { headers: noStore })
     }
     if (url.pathname === '/api/activity-events' && request.method === 'DELETE') {
       await LauncherActivity.where('id', '>', 0).delete()
@@ -221,6 +222,10 @@ export function createActivityApi(modelApi: ModelApi, clock: { now?: () => numbe
       startedAt = now()
       startedOffset = offset()
       lastTick = monotonic()
+      // Start a fresh recording period immediately so post-clear Pantry installs before the next checkpoint are retained.
+      const recording = await trackingEnabled()
+      enabled = recording
+      await syncRecordingPeriod(recording)
       return new Response(null, { status: 204 })
     }
     if (url.pathname !== '/api/activity-events' || request.method !== 'POST') return null
@@ -235,7 +240,7 @@ export function createActivityApi(modelApi: ModelApi, clock: { now?: () => numbe
     if (typeof applicationName !== 'string' || /[/\\]/.test(applicationName)) return badRequest('Usage records accept application names, without file paths.')
     const isVisibility = body.action === 'palette_opened' || body.action === 'palette_dismissed'
     if (isVisibility) {
-      if (body.kind !== 'launcher' || typeof body.occurredAt !== 'number' || !Number.isFinite(body.occurredAt) || typeof body.timezoneOffset !== 'number' || Math.abs(body.timezoneOffset) > 840 || (body.durationMs ?? 0) !== 0) return badRequest('Provide a valid palette transition.')
+      if (body.kind !== 'launcher' || typeof body.occurredAt !== 'number' || !Number.isFinite(body.occurredAt) || typeof body.timezoneOffset !== 'number' || !Number.isFinite(body.timezoneOffset) || Math.abs(body.timezoneOffset) > 840 || (body.durationMs ?? 0) !== 0) return badRequest('Provide a valid palette transition.')
       if (!await trackingEnabled()) {
         visible = body.action === 'palette_opened'
         return new Response(null, { status: 204 })
@@ -255,7 +260,14 @@ export function createActivityApi(modelApi: ModelApi, clock: { now?: () => numbe
     if (isSession && response?.ok) sessionRecorded = true
     return response
   }
-  return Object.assign((request: Request) => serial(() => handle(request)), {
+  const matchesRoute = (request: Request): boolean => {
+    const { pathname } = new URL(request.url)
+    if (/^\/api\/preferences(?:\/\d+)?$/.test(pathname) && ['POST', 'PATCH', 'PUT'].includes(request.method)) return true
+    if (pathname === '/api/activity-summary' && request.method === 'GET') return true
+    if (pathname === '/api/activity-events' && (request.method === 'POST' || request.method === 'DELETE')) return true
+    return false
+  }
+  return Object.assign((request: Request) => matchesRoute(request) ? serial(() => handle(request)) : Promise.resolve(null), {
     checkpoint: () => serial(checkpoint),
     recordPantryJobs: (jobs: readonly DesktopInstallJob[]) => serial(async () => {
       if (finished) return

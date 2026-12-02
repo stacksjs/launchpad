@@ -141,3 +141,19 @@ test('the uninstall proxy forwards only the allowed endpoint and reconciles type
   expect(reconciled).toEqual([job])
   expect((await pantryApi(new Request('http://localhost/api/pantry/desktop/v1/uninstall')))!.status).toBe(404)
 })
+
+test('pantry proxy enforces the 4096 UTF-8 byte body cap even on chunked streams without content-length', async () => {
+  let called = false
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('é'.repeat(2100)))
+      controller.close()
+    },
+  })
+  const response = await pantryApi(new Request('http://localhost/api/pantry/desktop/pair', { method: 'POST', body: stream }), {
+    fetch: async () => { called = true; return Response.json({}) },
+  })
+  expect(response?.status).toBe(413)
+  expect(response?.headers.get('cache-control')).toContain('no-store')
+  expect(called).toBe(false)
+})

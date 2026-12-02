@@ -8,9 +8,9 @@ export function createRankingApi(modelApi: (request: Request) => Promise<Respons
     const apply = async () => {
       let body
       try { body = await request.json() }
-      catch { return Response.json({ error: 'Invalid ranking request.' }, { status: 400 }) }
+      catch { return Response.json({ error: 'Invalid ranking request.' }, { status: 400, headers: { 'cache-control': 'private, no-store' } }) }
       if (!body || typeof body.key !== 'string' || !['launch', 'favorite', 'aliases'].includes(body.action) || (body.action === 'aliases' && typeof body.aliases !== 'string'))
-        return Response.json({ error: 'Invalid ranking request.' }, { status: 422 })
+        return Response.json({ error: 'Invalid ranking request.' }, { status: 422, headers: { 'cache-control': 'private, no-store' } })
       const row = await LaunchRecord.where('key', body.key).first()
       const changes = body.action === 'launch' ? { launches: Number(row?.launches || 0) + 1, lastUsed: Date.now() }
         : body.action === 'favorite' ? { favorite: !row?.favorite } : { aliases: body.aliases }

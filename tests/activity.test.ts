@@ -222,4 +222,25 @@ test('usage time switches to days once a day has passed', () => {
   expect(formatUsageTime(3600000 * 23 + 60000 * 59)).toBe('23h 59m')
   expect(formatUsageTime(3600000 * 72)).toBe('3d 0h')
   expect(formatUsageTime(3600000 * 100 + 60000)).toBe('4d 4h')
+  expect(formatUsageTime(Number.NaN)).toBe('0s')
+  expect(formatUsageTime(-5000)).toBe('0s')
+})
+
+test('web and bookmark executions increment linksOpened and unrelated routes bypass the activity queue', async () => {
+  const db = openNativeDatabase({ path: ':memory:', models: { LauncherActivity, AppPreference, LauncherUsageDay, UsageRecordingPeriod, PantryInstallation } })
+  try {
+    const modelApi = createNativeModelApi({ models: { LauncherActivity, AppPreference, LauncherUsageDay, UsageRecordingPeriod, PantryInstallation }, authorize: () => true })
+    let now = Date.UTC(2027, 4, 1, 12, 0, 0)
+    const api = createActivityApi(modelApi, { now: () => now, offset: () => 0 })
+    for (const kind of ['web', 'bookmark'] as const) {
+      const payload = { ...activityPayload('command_executed', { kind }), occurredAt: now, timezoneOffset: 0 }
+      const response = await api(new Request('http://localhost/api/activity-events', { method: 'POST', body: JSON.stringify(payload) }))
+      expect(response?.ok).toBe(true)
+    }
+    const summary = (await (await api(new Request('http://localhost/api/activity-summary')))!.json()).data
+    expect(summary.year).toBe(2027)
+    expect(summary.linksOpened).toBe(2)
+    expect(await api(new Request('http://localhost/api/commands'))).toBeNull()
+  }
+  finally { db.close() }
 })

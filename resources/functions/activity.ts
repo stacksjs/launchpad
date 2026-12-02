@@ -1,5 +1,5 @@
 export const activityActions = ['session_started', 'session_ended', 'palette_opened', 'palette_dismissed', 'command_executed', 'link_opened', 'command_created', 'clipboard_saved', 'package_installed', 'github_search'] as const
-export const activityKinds = ['launcher', 'application', 'quicklink', 'snippet', 'clipboard', 'calculator', 'github', 'pantry', 'file', 'system', 'web', 'window', 'contact', 'event', 'emoji'] as const
+export const activityKinds = ['launcher', 'application', 'quicklink', 'snippet', 'clipboard', 'calculator', 'github', 'pantry', 'file', 'system', 'web', 'window', 'contact', 'event', 'emoji', 'bookmark', 'music', 'password'] as const
 export type ActivityAction = typeof activityActions[number]
 export type ActivityKind = typeof activityKinds[number]
 export const pantryPackageKinds = ['app', 'cli', 'library', 'font'] as const
@@ -30,7 +30,8 @@ export interface ActivitySample { action: string, kind: string, applicationName:
 export interface ActivitySummary { year: number, commands: number, paletteOpens: number, sessions: number, runningMs: number, visibleMs: number, applicationsOpened: number, linksOpened: number, activeDays: number, longestStreak: number, daily: Record<string, number>, tools: Record<string, number>, topApplications: { name: string, count: number }[], pantry: PantryUsageSummary }
 
 export function formatUsageTime(milliseconds: number): string {
-  const seconds = Math.floor(Math.max(0, milliseconds) / 1000)
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return '0s'
+  const seconds = Math.floor(milliseconds / 1000)
   if (seconds < 60) return `${seconds}s`
   const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes}m ${seconds % 60}s`
@@ -70,7 +71,7 @@ export class ActivityAccumulator {
     if (event.action !== 'command_executed') return
     this.commands++
     if (event.kind === 'application') this.applicationsOpened++
-    if (event.kind === 'quicklink' || event.kind === 'github') this.linksOpened++
+    if (event.kind === 'quicklink' || event.kind === 'github' || event.kind === 'web' || event.kind === 'bookmark') this.linksOpened++
     this.daily[day] = (this.daily[day] || 0) + 1
     this.tools[event.kind] = (this.tools[event.kind] || 0) + 1
     if (event.kind === 'application' && event.applicationName) this.applications.set(event.applicationName, (this.applications.get(event.applicationName) || 0) + 1)
@@ -83,7 +84,7 @@ export class ActivityAccumulator {
       return
     }
     this.pantry.installed++
-    this.pantry.byKind[receipt.packageKind]++
+    if (Object.hasOwn(this.pantry.byKind, receipt.packageKind)) this.pantry.byKind[receipt.packageKind]++
     this.pantry.daily[day] = (this.pantry.daily[day] || 0) + 1
     this.activeDates.add(day)
     if (receipt.startedAt > 0) {
