@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { createExecutor } from '../resources/functions/execution'
+import { launchApplication } from '../resources/functions/native'
 
 test('the real dispatcher queues successful applications, quicklinks, GitHub links and copies before dismissing', async () => {
   const effects: string[] = []
@@ -155,4 +156,31 @@ test('an application refusal restores the palette without recording success', as
   })
   await expect(execute({ key: 'missing', title: 'Missing', kind: 'application', content: '/Applications/Missing.app', subtitle: '' }, '', () => { effects.push('recorded') })).rejects.toThrow('Application missing')
   expect(effects).toEqual(['hidden', 'restored'])
+})
+
+test('afterDismiss yields between hiding the palette and handing off an application launch', async () => {
+  const effects: string[] = []
+  const execute = createExecutor({
+    openApplication: async () => { effects.push('opened') },
+    openLink: async () => {}, copyText: async () => {},
+    dismiss: async () => { effects.push('hidden') },
+    afterDismiss: async () => { effects.push('yielded') },
+  })
+  await execute({ key: 'app', title: 'App', kind: 'application', content: '/Applications/App.app', subtitle: '' }, '', () => { effects.push('recorded') }, () => { effects.push('invisible') })
+  expect(effects).toEqual(['hidden', 'invisible', 'yielded', 'opened', 'recorded'])
+})
+
+test('launchApplication prefers the background backend, propagates explicit failures, and falls back when unavailable', async () => {
+  const fallbacks: string[] = []
+  await launchApplication('/Applications/GitHub Desktop.app', async path => { fallbacks.push(path) }, (async () => Response.json({ launched: true, background: true }, { status: 202 })) as unknown as typeof fetch)
+  expect(fallbacks).toEqual([])
+
+  await expect(launchApplication('/Applications/Missing.app', async path => { fallbacks.push(path) }, (async () => Response.json({ launched: false, error: 'Application could not be found.' }, { status: 404 })) as unknown as typeof fetch)).rejects.toThrow('Application could not be found.')
+  expect(fallbacks).toEqual([])
+
+  await launchApplication('/Applications/GitHub Desktop.app', async path => { fallbacks.push(path) }, (async () => Response.json({ fallback: true }, { status: 501 })) as unknown as typeof fetch)
+  expect(fallbacks).toEqual(['/Applications/GitHub Desktop.app'])
+
+  await launchApplication('/Applications/Safari.app', async path => { fallbacks.push(path) }, (async () => { throw new TypeError('offline') }) as unknown as typeof fetch)
+  expect(fallbacks).toEqual(['/Applications/GitHub Desktop.app', '/Applications/Safari.app'])
 })

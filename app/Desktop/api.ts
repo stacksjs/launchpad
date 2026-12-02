@@ -7,7 +7,7 @@ import { models } from './models'
 import { pantryApi } from './pantry'
 import { clearClipboardHistory, pruneClipboardHistory } from './history'
 import { createActivityApi, startActivityRuntime } from './activity'
-import { installedApplications } from './applications'
+import { createApplicationLaunchApi, installedApplications } from './applications'
 import { createRatesApi } from './rates'
 import { createFilesApi } from './files'
 import { createPasswordsApi } from './passwords'
@@ -68,6 +68,7 @@ updateTimer.unref()
 const rankingApi = createRankingApi(modelApi)
 const activityApi = createActivityApi(modelApi)
 const stopActivity = startActivityRuntime(activityApi)
+const applicationLaunchApi = createApplicationLaunchApi()
 const ratesApi = createRatesApi()
 const filesApi = createFilesApi()
 const passwordsApi = createPasswordsApi()
@@ -88,6 +89,8 @@ export default async function handle(request: Request): Promise<Response | null>
     return Response.json({ databaseSetAside, notice: databaseSetAside ? recoveryNotice(databaseSetAside) : '' }, { headers: { 'cache-control': 'private, no-store' } })
   if (pathname === '/api/applications' && request.method === 'GET')
     return Response.json({ data: await installedApplications() }, { headers: { 'cache-control': 'private, no-store' } })
+  const applicationLaunch = await applicationLaunchApi(request)
+  if (applicationLaunch) return applicationLaunch
   if (pathname === '/api/clipboard-history' && request.method === 'DELETE') {
     await clearClipboardHistory()
     return new Response(null, { status: 204 })

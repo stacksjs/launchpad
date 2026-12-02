@@ -10,6 +10,8 @@ interface ExecutionPorts {
   openLink: (url: string) => Promise<void>
   copyText: (text: string) => Promise<void>
   dismiss: () => Promise<void>
+  /** Yield briefly after hiding so macOS finishes removing the panel before launching an app. */
+  afterDismiss?: () => Promise<void> | void
   /** Restore the palette when an application launch is rejected after dismissal. */
   restore?: () => Promise<void>
   /** Open a file or folder with its default application. Falls back to the application opener. */
@@ -37,7 +39,10 @@ export function createExecutor(ports: ExecutionPorts) {
     }
     // Hide before Launch Services starts the app: cold launches can hold the native bridge.
     // Only the OS accepting the launch counts as success; a refusal restores the palette.
-    if (application) await dismiss()
+    if (application) {
+      await dismiss()
+      await ports.afterDismiss?.()
+    }
     // Queue confirmed activity without letting its persistence hold the window open.
     let accepted = false
     try {

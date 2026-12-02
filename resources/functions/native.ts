@@ -165,8 +165,38 @@ export async function readDirectory(path: string): Promise<BrowseEntry[]> {
   return browseEntries(entries.map(entry => ({ name: entry.name, path: entry.path, isDirectory: entry.isDirectory })))
 }
 
-/** Settings that change how a launch behaves. The launcher view keeps this in step with the saved preference. */
-export const behavior = { paste: false }
+/** Settings and visibility state that change how a launch behaves. The launcher view keeps this in step. */
+export const behavior = { paste: false, paletteVisible: false }
+
+/**
+ * Offload `.app` launches to the local backend's detached `/usr/bin/open` handler so heavy cold launches
+ * never stall the Craft UI thread under system load, falling back to `shell.openPath` in sandboxed builds
+ * or when the endpoint is unavailable.
+ */
+export async function launchApplication(
+  path: string,
+  fallback: (target: string) => Promise<void> = target => shell.openPath(target),
+  fetcher: typeof fetch = fetch,
+): Promise<void> {
+  if (typeof fetcher === 'function') {
+    let response: Response | null = null
+    try {
+      response = await fetcher('/api/applications/launch', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path }),
+      })
+    }
+    catch { response = null }
+    if (response) {
+      if (response.ok) return
+      const data = await response.json().catch(() => null) as { launched?: boolean, error?: string } | null
+      if (data && data.launched === false) throw new Error(data.error || 'Application could not be opened.')
+    }
+  }
+  await fallback(path)
+}
 
 const runScript = (source: string) => appleScript.execute(source)
 /** `app` is the application the script talks to, so a refusal names the Automation switch that has to be on. */
@@ -197,8 +227,10 @@ export async function pasteIntoFrontmost(): Promise<void> {
 const openSettings = (url: string) => shell.openExternal(url)
 
 export const execute = createExecutor({
-  openApplication: path => shell.openPath(path), openLink: url => shell.openExternal(url), copyText: text => clipboard.writeText(text), dismiss: () => nativeWindow.hide(),
+  openApplication: path => launchApplication(path), openLink: url => shell.openExternal(url), copyText: text => clipboard.writeText(text), dismiss: () => nativeWindow.hide(),
+  afterDismiss: () => new Promise<void>(resolve => setTimeout(resolve, 0)),
   restore: async () => {
+    if (behavior.paletteVisible) return
     await nativeWindow.show()
     await nativeWindow.focus()
   },

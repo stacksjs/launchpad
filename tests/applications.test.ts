@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createApplicationDiscovery } from '../app/Desktop/applications'
+import { createApplicationDiscovery, createApplicationLaunchApi, isValidApplicationPath } from '../app/Desktop/applications'
 import { createApplicationRefresh } from '../resources/functions/applications'
 import { createApplicationIconLoader, iconPrefetchPaths } from '../resources/functions/application-icons'
 import type { Result } from '../resources/functions/search'
@@ -184,4 +184,64 @@ test('clipboard source icons prefetch only verified source paths', () => {
     { key: 'clipboard:3', title: 'Three', subtitle: '', content: 'Text', kind: 'clipboard', sourceAppPath: '/Cached.app', icon: 'data:cached' },
   ]
   expect(iconPrefetchPaths(rows, 0, 260)).toEqual(['/Trusted.app'])
+})
+
+test('application launch validation rejects relative, non-app, null-byte and traversal paths', () => {
+  expect(isValidApplicationPath('/Applications/GitHub Desktop.app')).toBe(true)
+  expect(isValidApplicationPath('/Applications/GitHub Desktop.app/')).toBe(true)
+  expect(isValidApplicationPath('Applications/GitHub Desktop.app')).toBe(false)
+  expect(isValidApplicationPath('/Applications/../etc/passwd.app')).toBe(false)
+  expect(isValidApplicationPath('/Applications/Script.sh')).toBe(false)
+  expect(isValidApplicationPath('/Applications/Bad\0.app')).toBe(false)
+})
+
+test('background application launcher returns 202 under load, surfaces fast failures, and falls back in sandbox', async () => {
+  let unrefCalled = 0
+  let releaseLaunch!: (code: number) => void
+  const slow = createApplicationLaunchApi({
+    sandboxed: false,
+    graceMs: 15,
+    stat: async () => ({ isDirectory: () => true }),
+    spawn: () => ({
+      exited: new Promise<number>(resolve => { releaseLaunch = resolve }),
+      unref: () => { unrefCalled++ },
+    }),
+  })
+  const request = (path: string) => new Request('http://localhost/api/applications/launch', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path }),
+  })
+  const slowRes = await slow(request('/Applications/GitHub Desktop.app'))
+  expect(slowRes?.status).toBe(202)
+  expect(await slowRes?.json()).toEqual({ launched: true, background: true })
+  expect(unrefCalled).toBe(1)
+  releaseLaunch(0)
+
+  const fastFail = createApplicationLaunchApi({
+    sandboxed: false,
+    graceMs: 100,
+    stat: async () => ({ isDirectory: () => true }),
+    spawn: () => ({
+      exited: Promise.resolve(1),
+      stderr: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('Unable to find application\n')); c.close() } }),
+    }),
+  })
+  const failRes = await fastFail(request('/Applications/Broken.app'))
+  expect(failRes?.status).toBe(422)
+  expect(await failRes?.json()).toEqual({ launched: false, error: 'Unable to find application' })
+
+  const missing = createApplicationLaunchApi({
+    sandboxed: false,
+    stat: async () => { throw new Error('ENOENT') },
+    spawn: () => { throw new Error('should not spawn') },
+  })
+  const missingRes = await missing(request('/Applications/Missing.app'))
+  expect(missingRes?.status).toBe(404)
+  expect((await missingRes?.json()).launched).toBe(false)
+
+  const sandbox = createApplicationLaunchApi({ sandboxed: true })
+  const sandboxRes = await sandbox(request('/Applications/GitHub Desktop.app'))
+  expect(sandboxRes?.status).toBe(501)
+  expect((await sandboxRes?.json()).fallback).toBe(true)
 })

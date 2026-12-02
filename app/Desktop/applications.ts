@@ -1,8 +1,8 @@
-import { readdir } from 'node:fs/promises'
+import { readdir, stat } from 'node:fs/promises'
 import { watch } from 'node:fs'
 import type { FSWatcher } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, normalize } from 'node:path'
 import type { Result } from '../../resources/functions/search'
 import { readApplicationMetadata } from '@stacksjs/desktop/application-metadata'
 import { applicationSearchAliases } from '../../resources/functions/application-aliases'
@@ -108,3 +108,85 @@ export function createApplicationDiscovery(roots = ['/Applications', '/System/Ap
 }
 
 export const installedApplications = createApplicationDiscovery(undefined, { watch: true })
+
+export interface ApplicationLaunchProcess {
+  exited: Promise<number>
+  stderr?: ReadableStream<Uint8Array> | number | null
+  unref?: () => void
+}
+
+export interface ApplicationLaunchOptions {
+  sandboxed?: boolean
+  graceMs?: number
+  stat?: (path: string) => Promise<{ isDirectory: () => boolean }>
+  spawn?: (path: string) => ApplicationLaunchProcess
+}
+
+/** Accept only normalized absolute `.app` bundle paths without control characters or traversal. */
+export function isValidApplicationPath(path: string): boolean {
+  if (!path || path.includes('\0') || !isAbsolute(path)) return false
+  const cleaned = path.replace(/\/+$/, '')
+  if (!/\.app$/i.test(cleaned)) return false
+  if (cleaned.split('/').includes('..')) return false
+  return normalize(cleaned) === cleaned
+}
+
+/**
+ * Launch macOS `.app` bundles from the backend process via `/usr/bin/open` so heavy launches
+ * never stall the Craft UI thread under system load. Waits only a brief grace window to surface
+ * immediate failures before returning 202 and letting Launch Services finish in the background.
+ */
+export function createApplicationLaunchApi(options: ApplicationLaunchOptions = {}) {
+  const sandboxed = options.sandboxed ?? Boolean(process.env.APP_SANDBOX_CONTAINER_ID)
+  const graceMs = options.graceMs ?? 120
+  const check = options.stat ?? stat
+  const spawn = options.spawn ?? ((path: string) => Bun.spawn(['/usr/bin/open', path], { stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' }))
+  const headers = { 'cache-control': 'private, no-store' }
+
+  return async (request: Request): Promise<Response | null> => {
+    if (new URL(request.url).pathname !== '/api/applications/launch' || request.method !== 'POST') return null
+    if (sandboxed) return Response.json({ fallback: true, error: 'Use native shell bridge in sandbox.' }, { status: 501, headers })
+    let body: { path?: unknown } | null = null
+    try { body = await request.json() as { path?: unknown } }
+    catch { return Response.json({ launched: false, error: 'Invalid launch request.' }, { status: 400, headers }) }
+    const path = typeof body?.path === 'string' ? body.path.trim().replace(/\/+$/, '') : ''
+    if (!isValidApplicationPath(path)) return Response.json({ launched: false, error: 'Invalid application path.' }, { status: 400, headers })
+    try {
+      const info = await check(path)
+      if (!info.isDirectory()) return Response.json({ launched: false, error: 'Application could not be found.' }, { status: 404, headers })
+    }
+    catch { return Response.json({ launched: false, error: 'Application could not be found.' }, { status: 404, headers }) }
+
+    let child: ApplicationLaunchProcess
+    try { child = spawn(path) }
+    catch { return Response.json({ fallback: true, error: 'Background launcher unavailable.' }, { status: 501, headers }) }
+    child.unref?.()
+
+    const stderrPromise = child.stderr && typeof child.stderr !== 'number'
+      ? new Response(child.stderr).text().catch(() => '')
+      : Promise.resolve('')
+
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const outcome = await Promise.race([
+      child.exited.then(code => ({ done: true as const, code })),
+      new Promise<{ done: false }>(resolve => {
+        timer = setTimeout(() => resolve({ done: false }), graceMs)
+        timer.unref?.()
+      }),
+    ])
+    if (timer) clearTimeout(timer)
+
+    if (!outcome.done) {
+      // Drain pipes/exit quietly so the detached launch finishes in the background without backpressure.
+      void stderrPromise
+      void child.exited.catch(() => {})
+      return Response.json({ launched: true, background: true }, { status: 202, headers })
+    }
+    if (outcome.code === 0) {
+      void stderrPromise
+      return Response.json({ launched: true, background: false }, { headers })
+    }
+    const detail = (await stderrPromise).trim().slice(0, 300)
+    return Response.json({ launched: false, error: detail || 'Application could not be opened.' }, { status: 422, headers })
+  }
+}

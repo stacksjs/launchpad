@@ -592,7 +592,12 @@ async function changeLogin(enabled) {
 }
 function closeEditor() { clipboardSnippet.set(false); editor.set(false); aliasApplication.set(null); void nextTick(() => search.current?.focus()) }
 function activate() { settings.set(false); editor.set(false); packageDetail.set(null); focusSearch(); paletteVisibility(true); void refreshApplications().catch(fail) }
-function paletteVisibility(visible) { paletteVisible.set(visible); track(visible ? 'palette_opened' : 'palette_dismissed') }
+function paletteVisibility(visible, force = false) {
+  behavior.paletteVisible = visible
+  if (!force && paletteVisible() === visible) return
+  paletteVisible.set(visible)
+  track(visible ? 'palette_opened' : 'palette_dismissed')
+}
 async function dismissLauncher() { paletteVisibility(false); void flushUsage(); await nativeWindow.hide() }
 function recordExecution(target, duration) {
   track('command_executed', target, duration)
@@ -640,7 +645,7 @@ async function usagePreference(enabled) {
     await preference('usage', JSON.stringify({ enabled }))
     usageEnabled.set(enabled)
     if (!enabled) { usageQueue.splice(0); usagePending.set(0) }
-    paletteVisibility(paletteVisible())
+    paletteVisibility(paletteVisible(), true)
     await refreshUsage()
   }
   catch (reason) { fail(reason) }
@@ -1304,8 +1309,18 @@ async function run(item = active()) {
   }
   clearError()
   saving.set(true)
+  let released = false
+  const releaseSaving = () => {
+    if (released) return
+    released = true
+    saving.set(false)
+  }
   try {
-    await execute(item, query(), duration => recordExecution(item, duration), () => paletteVisibility(false))
+    await execute(item, query(), duration => recordExecution(item, duration), () => {
+      paletteVisibility(false)
+      // Once an application launch has hidden the palette, never let Launch Services lock out a reopened palette.
+      if (item.kind === 'application') releaseSaving()
+    })
     if (isRankable(item.kind)) {
       void api('ranking', 'POST', { key: item.key, action: 'launch' }).then(saved => {
         records.set({ ...records(), [item.key]: { ...saved, lastUsed: saved.lastUsed ?? saved.last_used } })
@@ -1313,7 +1328,7 @@ async function run(item = active()) {
     }
   }
   catch (reason) { fail(reason) }
-  finally { saving.set(false) }
+  finally { releaseSaving() }
 }
 
 async function favorite() {
@@ -1513,7 +1528,7 @@ useEventListener('keydown', key, { capture: true })
 onMount(() => {
   const resize = new ResizeObserver(syncResultScroll)
   if (list.current) resize.observe(list.current)
-  const stopBlur = windowEvents.onBlur(() => { void dismissLauncher() })
+  const stopBlur = windowEvents.onBlur(() => { if (paletteVisible()) void dismissLauncher() })
   const stopFocus = windowEvents.onFocus(() => { paletteVisibility(true); void refreshUpdate(); void refreshApplications().catch(fail); if (settings() && settingsSection() === 'general') void refreshLogin(); if (!settings() && !editor() && !packageDetail()) void nextTick(() => search.current?.focus()) })
   const stopClose = windowEvents.onClose(() => paletteVisibility(false))
   const stopMinimize = windowEvents.onMinimize(() => paletteVisibility(false))
