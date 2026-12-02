@@ -151,6 +151,11 @@ test('a quicklink without a full address explains what to enter', () => {
 test('calculator reads thousands separators but rejects malformed commas', () => {
   expect(calculate('1,250 + 50')).toBe('1300')
   expect(calculate('1,000,000 / 4')).toBe('250000')
+  expect(calculate('10 − 3')).toBe('7')
+  expect(calculate('1000000000000 + 1')).toBe('1000000000001')
+  expect(calculate('2^45')).toBe('35184372088832')
   expect(calculate('1,25 + 1')).toBeNull()
   expect(calculate('1,2345 + 1')).toBeNull()
+  expect(calculate('1234,567 + 1')).toBeNull()
+  expect(calculate('0.123,456 + 1')).toBeNull()
 })

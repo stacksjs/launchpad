@@ -16,6 +16,8 @@ const plural = (...singulars: string[]) => singulars.flatMap(name => [name, `${n
 
 const categories: readonly Category[] = [
   { name: 'length', units: [
+    { symbol: 'nm', names: ['nm', ...plural('nanometer', 'nanometre')], factor: 1e-9 },
+    { symbol: 'µm', names: ['µm', 'um', ...plural('micrometer', 'micrometre', 'micron')], factor: 1e-6 },
     { symbol: 'mm', names: ['mm', ...plural('millimeter', 'millimetre')], factor: 0.001 },
     { symbol: 'cm', names: ['cm', ...plural('centimeter', 'centimetre')], factor: 0.01 },
     { symbol: 'm', names: ['m', ...plural('meter', 'metre')], factor: 1 },
@@ -27,6 +29,7 @@ const categories: readonly Category[] = [
     { symbol: 'nmi', names: ['nmi', ...plural('nautical mile')], factor: 1852 },
   ] },
   { name: 'mass', units: [
+    { symbol: 'µg', names: ['µg', 'ug', 'mcg', ...plural('microgram')], factor: 1e-6 },
     { symbol: 'mg', names: ['mg', ...plural('milligram')], factor: 0.001 },
     { symbol: 'g', names: ['g', ...plural('gram')], factor: 1 },
     { symbol: 'kg', names: ['kg', 'kgs', ...plural('kilogram', 'kilo')], factor: 1000 },
@@ -34,6 +37,7 @@ const categories: readonly Category[] = [
     { symbol: 'oz', names: ['oz', ...plural('ounce')], factor: 28.349523125 },
     { symbol: 'lb', names: ['lb', 'lbs', ...plural('pound')], factor: 453.59237 },
     { symbol: 'st', names: ['st', 'stone', 'stones'], factor: 6350.29318 },
+    { symbol: 'ton', names: plural('ton', 'short ton', 'us ton'), factor: 907_184.74 },
   ] },
   { name: 'volume', units: [
     { symbol: 'ml', names: ['ml', ...plural('milliliter', 'millilitre')], factor: 1 },
@@ -56,11 +60,14 @@ const categories: readonly Category[] = [
     { symbol: 'ft/s', names: ['ft/s', 'fps', ...plural('foot per second')], factor: 0.3048 },
   ] },
   { name: 'area', units: [
+    { symbol: 'mm²', names: ['mm2', 'sq mm', ...plural('square millimeter', 'square millimetre')], factor: 1e-6 },
     { symbol: 'cm²', names: ['cm2', 'sq cm', ...plural('square centimeter', 'square centimetre')], factor: 0.0001 },
     { symbol: 'm²', names: ['m2', 'sqm', 'sq m', ...plural('square meter', 'square metre')], factor: 1 },
     { symbol: 'km²', names: ['km2', 'sq km', ...plural('square kilometer', 'square kilometre')], factor: 1_000_000 },
+    { symbol: 'in²', names: ['in2', 'sqin', 'sq in', 'square inch', 'square inches'], factor: 0.00064516 },
     { symbol: 'ha', names: ['ha', ...plural('hectare')], factor: 10_000 },
     { symbol: 'ft²', names: ['ft2', 'sqft', 'sq ft', ...plural('square foot'), 'square feet'], factor: 0.09290304 },
+    { symbol: 'yd²', names: ['yd2', 'sqyd', 'sq yd', ...plural('square yard')], factor: 0.83612736 },
     { symbol: 'ac', names: ['ac', ...plural('acre')], factor: 4046.8564224 },
     { symbol: 'mi²', names: ['mi2', 'sq mi', ...plural('square mile')], factor: 2_589_988.110336 },
   ] },
@@ -76,11 +83,13 @@ const categories: readonly Category[] = [
     { symbol: 'MiB', names: ['mib', ...plural('mebibyte')], exact: ['MiB'], factor: 1024 ** 2 },
     { symbol: 'GiB', names: ['gib', ...plural('gibibyte')], exact: ['GiB'], factor: 1024 ** 3 },
     { symbol: 'TiB', names: ['tib', ...plural('tebibyte')], exact: ['TiB'], factor: 1024 ** 4 },
-    { symbol: 'kbit', names: ['kbit', 'kbits', ...plural('kilobit')], exact: ['Kb', 'kb/s'], factor: 125 },
+    { symbol: 'kbit', names: ['kbit', 'kbits', ...plural('kilobit')], exact: ['Kb'], factor: 125 },
     { symbol: 'Mbit', names: ['mbit', 'mbits', ...plural('megabit')], exact: ['Mb'], factor: 125_000 },
     { symbol: 'Gbit', names: ['gbit', 'gbits', ...plural('gigabit')], exact: ['Gb'], factor: 125_000_000 },
   ] },
   { name: 'time', units: [
+    { symbol: 'ns', names: ['ns', ...plural('nanosecond')], factor: 1e-9 },
+    { symbol: 'µs', names: ['µs', 'us', ...plural('microsecond')], factor: 1e-6 },
     { symbol: 'ms', names: ['ms', ...plural('millisecond')], factor: 0.001 },
     { symbol: 's', names: ['s', 'sec', 'secs', ...plural('second')], factor: 1 },
     { symbol: 'min', names: ['min', 'mins', ...plural('minute')], factor: 60 },
@@ -109,7 +118,7 @@ for (const category of categories) {
 }
 
 function normalizeUnit(value: string): string {
-  return value.trim().replace(/\.$/, '').replace(/²/g, '2').replace(/\s+/g, ' ')
+  return value.trim().replace(/\./g, '').replace(/²/g, '2').replace(/\s+/g, ' ')
 }
 
 export interface ResolvedUnit { category: string, symbol: string, factor: number, temperature?: Temperature }
@@ -120,7 +129,7 @@ export function resolveUnit(value: string): ResolvedUnit | null {
   if (exact) return { category: exact.category, symbol: exact.unit.symbol, factor: exact.unit.factor }
   const name = raw.toLocaleLowerCase()
   const temperature = Object.hasOwn(temperatureNames, name) ? temperatureNames[name] : undefined
-  if (temperature) return { category: 'temperature', symbol: `°${temperature}`, factor: 1, temperature }
+  if (temperature) return { category: 'temperature', symbol: temperature === 'K' ? 'K' : `°${temperature}`, factor: 1, temperature }
   const found = looseUnits.get(name)
   return found ? { category: found.category, symbol: found.unit.symbol, factor: found.unit.factor } : null
 }
@@ -137,10 +146,11 @@ export function convertUnit(amount: number, from: ResolvedUnit, to: ResolvedUnit
 
 export interface ParsedConversion { amount: number, from: string, to: string }
 
-const symbolCurrencies: Record<string, string> = { $: 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY' }
+const symbolCurrencies: Record<string, string> = { $: 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR', '₩': 'KRW' }
+const dollarCurrencies = new Set(['USD', 'CAD', 'AUD', 'NZD', 'HKD', 'SGD', 'MXN'])
 const number = String.raw`[-+]?(?:\d{1,3}(?:,\d{3})+|\d*)(?:\.\d+)?(?:e[-+]?\d+)?`
 const separator = String.raw`\s*(?:\s(?:in|to|as|into)\s|=|->|→|=>)\s*`
-const pattern = new RegExp(String.raw`^\s*([$€£¥])?\s*(${number})\s*([^\d\s=→-][^=→]*?)?${separator}(.+?)\s*$`, 'iu')
+const pattern = new RegExp(String.raw`^\s*([-+])?\s*([$€£¥₹₩])?\s*(${number})\s*([^\d\s=→-][^=→]*?)?${separator}(.+?)\s*$`, 'iu')
 
 const hasSeparator = /\s(?:in|to|as|into)\s|=|->|→/i
 
@@ -150,10 +160,22 @@ export function parseConversion(input: string): ParsedConversion | null {
   if (!/\d/.test(input) || !hasSeparator.test(input)) return null
   const match = pattern.exec(input.replace(/\bsq\.?\s+/gi, 'sq '))
   if (!match) return null
-  const [, symbol, digits, unit, target] = match
+  const [, leadingSign, symbol, digits, unit, target] = match
   if (!digits || !/\d/.test(digits)) return null
-  const amount = Number(digits.replaceAll(',', ''))
-  const from = symbol ? symbolCurrencies[symbol]! : (unit ?? '').trim()
+  if (leadingSign && /^[-+]/.test(digits)) return null
+  const amount = Number(`${leadingSign ?? ''}${digits.replaceAll(',', '')}`)
+  const trailingUnit = (unit ?? '').trim()
+  let from: string
+  if (symbol) {
+    if (!trailingUnit) from = symbolCurrencies[symbol]!
+    else {
+      const explicit = resolveCurrency(trailingUnit)
+      if (!explicit) return null
+      if (symbol === '$' ? !dollarCurrencies.has(explicit) : explicit !== symbolCurrencies[symbol]) return null
+      from = explicit
+    }
+  }
+  else from = trailingUnit
   if (!Number.isFinite(amount) || !from || !target) return null
   return { amount, from, to: target.trim() }
 }
@@ -163,6 +185,7 @@ const currencyNames: Record<string, string> = { dollar: 'USD', dollars: 'USD', b
 
 export function resolveCurrency(value: string): string | null {
   const key = value.trim().replace(/\.$/, '')
+  if (Object.hasOwn(symbolCurrencies, key)) return symbolCurrencies[key]!
   const code = key.toUpperCase()
   if ((currencyCodes as readonly string[]).includes(code) && /^[a-z]{3}$/i.test(key)) return code
   const name = key.toLocaleLowerCase()
@@ -210,7 +233,7 @@ export function conversionResult(input: string, rates: RatesState = { enabled: f
   if (!rates.table) return { key: 'conversion-setup', title: 'Exchange rates are still downloading', subtitle: 'Try again in a moment', kind: 'setup', content: 'search' }
   const value = convertCurrency(parsed.amount, from, to, rates.table)
   if (value === null) return null
-  const answer = value >= 1000 ? value.toFixed(2) : formatQuantity(Number(value.toFixed(4)))
-  const day = new Date(rates.table.updatedAt).toISOString().slice(0, 10)
+  const answer = Math.abs(value) >= 1000 ? value.toFixed(2) : formatQuantity(Number(value.toFixed(4)))
+  const day = Number.isFinite(rates.table.updatedAt) ? new Date(rates.table.updatedAt).toISOString().slice(0, 10) : 'recent'
   return { key: 'conversion', title: `${formatQuantity(parsed.amount)} ${from} = ${answer} ${to}`, subtitle: `Conversion · European Central Bank rates from ${day} · Copy result`, kind: 'calculator', content: answer }
 }
