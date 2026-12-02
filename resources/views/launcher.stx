@@ -295,7 +295,7 @@ const gridMode = derived(() => usesGrid(category()))
 const gridColumnCount = state(gridColumns(0))
 const viewport = derived(() => gridMode() ? gridWindow(results().length, resultScrollTop(), resultViewportHeight(), gridColumnCount()) : resultWindow(results().length, resultScrollTop(), resultViewportHeight(), resultSections()), { equals: (a, b) => a.start === b.start && a.end === b.end && a.top === b.top && a.bottom === b.bottom })
 const resultSlots = derived(() => {
-  items(); records(); catalog(); pantryInstalled(); githubItems(); fileItems(); windowItems(); contactItems(); eventItems(); extensionRows(); searchSettings()
+  items(); records(); catalog(); pantryInstalled(); githubItems(); fileItems(); windowItems(); contactItems(); eventItems(); musicItems(); passwordItems(); extensionRows(); searchSettings()
   return createResultSlots()
 })
 // Emoji and symbols use a compact grid; ordinary results retain their complete virtualized list.
@@ -307,11 +307,20 @@ const secondary = derived(() => secondaryActions(active()))
 
 function syncResultScroll() {
   const element = list.current
-  if (!element) return
+  if (!element || !element.clientHeight) return
   batch(() => {
     resultScrollTop.set(Math.max(0, element.scrollTop))
     resultViewportHeight.set(element.clientHeight)
   })
+}
+
+let lastPointerX = -1
+let lastPointerY = -1
+function selectOnPointerMove(event, index) {
+  if (event.clientX === lastPointerX && event.clientY === lastPointerY) return
+  lastPointerX = event.clientX
+  lastPointerY = event.clientY
+  selected.set(index)
 }
 
 function setResultScroll(top) {
@@ -401,7 +410,14 @@ async function copySetupCommand() {
   try { await clipboard.writeText('pantry upgrade && pantry desktop setup --yes'); pantryStatus.set('Setup command copied. Run it in your terminal.') }
   catch (reason) { pantryStatus.set(reason.message || 'Could not copy the setup command.') }
 }
-function closePackage() { packageError.set(''); packageDetail.set(null); void nextTick(() => search.current?.focus()) }
+function closePackage() {
+  packageError.set('')
+  packageDetail.set(null)
+  void nextTick(() => {
+    if (list.current) list.current.scrollTop = resultScrollTop()
+    search.current?.focus()
+  })
+}
 function configurePantry() { settingsSection.set('pantry'); packageError.set(''); packageDetail.set(null); openSettings() }
 async function startInstall() { await requestPackageOperation('install') }
 async function startUninstall() {
@@ -464,10 +480,21 @@ pollWhile(pollInstall, 1000, () => pantryReady() && (pantryInstallRefresh() || i
 const refreshApplications = createApplicationRefresh({ load: () => api('applications'), current: items, replace: value => items.set(value), count: count => status.set(plural(count, 'application') + ' · Local commands') })
 pollWhile(() => { void refreshApplications().catch(fail) }, 5000, () => paletteVisible())
 
+let pendingIcons: Record<string, string> | null = null
 const iconPrefetcher = createIconPrefetcher({
   load: async path => (await applicationIcons([path]))[path] || null,
   prepare: decodeApplicationIcon,
-  publish: (path, icon) => { icons.set({ ...icons(), [path]: icon }) },
+  publish: (path, icon) => {
+    if (!pendingIcons) {
+      pendingIcons = {}
+      queueMicrotask(() => {
+        const batchIcons = pendingIcons
+        pendingIcons = null
+        if (batchIcons) icons.set({ ...icons(), ...batchIcons })
+      })
+    }
+    pendingIcons[path] = icon
+  },
 })
 effect(() => iconPrefetcher.pause(saving()))
 let previousIconScrollTop = 0
@@ -483,25 +510,29 @@ effect(() => {
 })
 onDestroy(() => iconPrefetcher.dispose())
 
+let reloadEpoch = 0
 async function reload() {
-  loading.set(true)
+  const epoch = ++reloadEpoch
+  if (!items().length) loading.set(true)
   const historyToken = historyQueue.token()
   const historyAllowed = historyQueue.current(historyToken)
   const historyRevision = historyAllowed ? ++historyReadRevision : historyReadRevision
   try {
     const [apps, commands, history, launches, extensions] = await Promise.all([api('applications'), all('commands'), historyAllowed ? all('clipboard-entries') : Promise.resolve([]), all('launch-records'), all('extensions')])
+    const bookmarks = bookmarkResults(await readBookmarks(searchSettings().bookmarks).catch(() => []))
+    if (epoch !== reloadEpoch) return
     replaceItems([...apps,
       ...commands.map(row => ({ key: 'command:' + row.id, id: row.id, title: row.title, subtitle: row.kind === 'snippet' ? 'Snippet · Copy text' : row.content, kind: row.kind, content: row.content, alias: row.alias, shortcut: row.shortcut || '' })),
       ...(historyAllowed && historyRevision === historyReadRevision && historyQueue.current(historyToken) ? clipboardResults(history.map(clipboardResult)) : items().filter(item => item.kind === 'clipboard')),
-      ...bookmarkResults(await readBookmarks(searchSettings().bookmarks).catch(() => [])),
+      ...bookmarks,
     ])
     extensionRows.set(extensions)
     void syncCommandShortcuts()
     records.set(Object.fromEntries(launches.map(row => [row.key, { ...row, lastUsed: row.lastUsed ?? row.last_used }])))
     status.set(plural(apps.length, 'application') + ' · Local commands')
   }
-  catch (reason) { error.set(reason.message) }
-  finally { loading.set(false) }
+  catch (reason) { if (epoch === reloadEpoch) error.set(reason.message) }
+  finally { if (epoch === reloadEpoch) loading.set(false) }
 }
 
 let browseEpoch = 0
@@ -549,8 +580,8 @@ async function refreshUpdate() {
   const attempt = updateRequest
   try {
     const response = await fetch('/api/updates', { cache: 'no-store' })
-    if (!response.ok) throw new Error('Could not read update status.')
-    const result = await response.json()
+    const result = await response.json().catch(() => null)
+    if (!response.ok || !result) throw new Error(result?.error || 'Could not read update status.')
     if (attempt === updateRequest) updateState.set(result)
   }
   catch (reason) { if (attempt === updateRequest) updateState.set({ ...updateState(), phase: 'error', error: reason.message }) }
@@ -562,9 +593,9 @@ async function updateScout(action = 'check') {
   updateState.set({ ...updateState(), phase: action === 'check' ? 'checking' : action === 'download' ? 'downloading' : 'installing', error: undefined })
   try {
     const response = await fetch('/api/updates/' + action, { method: 'POST' })
-    const result = await response.json()
-    updateState.set(result)
-    if (!response.ok && response.status !== 409) throw new Error(result.error || 'Update request failed.')
+    const result = await response.json().catch(() => null)
+    if (result) updateState.set(result)
+    if (!response.ok && response.status !== 409) throw new Error(result?.error || 'Update request failed.')
   }
   catch (reason) { updateState.set({ ...updateState(), phase: 'error', error: reason.message }) }
 }
@@ -1019,7 +1050,7 @@ effect(() => {
   if (mode === 'file' && browsePath()) return
   if (mode === 'file' || mode === 'all') {
     const wanted = text.length >= (mode === 'file' ? fileTabMinimum : inlineFileMinimum) && !text.startsWith(':') && calculate(text) === null
-    if (!wanted || (mode === 'all' && !enabled)) { fileItems.set([]); if (mode === 'file') sourceNote.set(text ? '' : 'Type part of a file name.') ; return }
+    if (!wanted || (mode === 'all' && !enabled)) { fileItems.set([]); if (mode === 'file') sourceNote.set(text ? 'Type at least two characters to search files.' : 'Type part of a file name.'); return }
     searchFiles(text)
   }
   else if (mode === 'contact') {
@@ -1028,7 +1059,8 @@ effect(() => {
   }
   else if (mode === 'music') {
     // One letter matches most of a library, so it waits for another. An empty query is the now playing row, loaded below.
-    if (text.length < 2) return
+    if (text.length === 1) { musicItems.set([]); sourceNote.set('Type at least two characters to search your library.'); return }
+    if (!text) return
     searchMusic(text)
   }
 })
@@ -1666,7 +1698,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <pre :if="block.kind === 'code'" class="detail-code">{{ block.text }}</pre>
         <blockquote :if="block.kind === 'quote'" class="detail-quote">{{ block.text }}</blockquote>
         <hr :if="block.kind === 'rule'" class="detail-rule" />
-        <img :if="block.kind === 'image'" class="detail-image" :src="block.url" :alt="block.alt" loading="lazy" />
+        <img :if="block.kind === 'image'" class="detail-image" :src="block.url" :alt="block.alt" loading="lazy" referrerpolicy="no-referrer" />
         <ul :if="block.kind === 'list' && !block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position">{{ item }}</li></ul>
         <ol :if="block.kind === 'list' && block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position">{{ item }}</li></ol>
       </div>
@@ -1703,22 +1735,23 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     </div>
     <div class="result-region" :class="{ 'history-region': category() === 'clipboard' }">
     <div ref="results" id="result-list" class="px-3 results" role="listbox" aria-label="Matching commands" @scroll="syncResultScroll()">
-      <p :if="loading() || (category() === 'github' && githubLoading()) || (sourceLoading() && results().length === 0)" class="empty" role="status">{{ category() === 'github' ? 'Searching GitHub...' : loading() ? 'Finding your applications...' : 'Looking...' }}</p>
+      <p :if="(loading() && results().length === 0) || (category() === 'github' && githubLoading()) || (sourceLoading() && results().length === 0)" class="empty" role="status">{{ category() === 'github' ? 'Searching GitHub...' : loading() ? 'Finding your applications...' : 'Looking...' }}</p>
       <div :if="!loading() && !githubLoading() && !sourceLoading() && results().length === 0" class="empty">
         <p>{{ category() === 'clipboard' ? query().trim() ? 'No matching clipboard text.' : historySource() !== 'all' ? 'No copies from this app.' : 'Keep useful text close.' : 'Nothing here yet.' }}</p>
-        <p class="empty-detail">{{ category() === 'clipboard' ? query().trim() ? 'Search any part of the saved text or its source app. Try a shorter search.' : historySource() !== 'all' ? 'There are no saved copies from this app.' : 'Enable history below to record new text, or save the current clipboard yourself.' : category() === 'pantry' ? pantryView() === 'installed' ? pantryReady() ? 'No installed packages match. Choose All packages to browse the catalog.' : 'Connect Pantry in Settings to see your installed packages.' : 'Try another package name or type.' : category() === 'github' ? githubStatus() : ['file', 'window', 'contact', 'event'].includes(category()) && sourceNote() ? sourceNote() : category() === 'emoji' ? 'Try a word like rocket, party or thumbs up.' : category() === 'all' ? 'No matching installed commands. Browse Pantry to discover more tools, or create a command with Command N.' : 'Try another search, or create a quicklink or snippet with Command N.' }}</p>
+        <p class="empty-detail">{{ category() === 'clipboard' ? query().trim() ? 'Search any part of the saved text or its source app. Try a shorter search.' : historySource() !== 'all' ? 'There are no saved copies from this app.' : 'Enable history below to record new text, or save the current clipboard yourself.' : category() === 'pantry' ? pantryView() === 'installed' ? pantryReady() ? 'No installed packages match. Choose All packages to browse the catalog.' : 'Connect Pantry in Settings to see your installed packages.' : 'Try another package name or type.' : category() === 'github' ? githubStatus() : ['file', 'window', 'contact', 'event', 'music'].includes(category()) && sourceNote() ? sourceNote() : category() === 'emoji' ? 'Try a word like rocket, party or thumbs up.' : category() === 'all' ? 'No matching installed commands. Browse Pantry to discover more tools, or create a command with Command N.' : 'Try another search, or create a quicklink or snippet with Command N.' }}</p>
         <button :if="category() === 'clipboard' && historySource() !== 'all'" type="button" class="text-action" @click="historySource.set('all')">Show all apps</button>
       </div>
       <div aria-hidden="true" :style="'height:' + viewport().top + 'px;flex-shrink:0'"></div>
       <!-- Park unused slots so fast typing and backspacing never need to recreate result rows. -->
       <div :for="(item, index) in renderedResults()" :key="index" x-show="index < viewport().end - viewport().start" class="result-slot">
       <div :if="index < viewport().end - viewport().start && sectionTitle(viewport().start + index)" class="result-section" role="heading" aria-level="2">{{ sectionTitle(viewport().start + index) }}</div>
-      <button x-show="index < viewport().end - viewport().start" :disabled="index >= viewport().end - viewport().start" :aria-hidden="index >= viewport().end - viewport().start" :id="'result-' + (viewport().start + index)" type="button" tabindex="-1" role="option" :aria-posinset="viewport().start + index + 1" :aria-setsize="results().length" :aria-selected="index < viewport().end - viewport().start && viewport().start + index === selected()" :class="viewport().start + index === selected() ? 'result selected' : 'result'" @click="selected.set(viewport().start + index); run(item)" @mousemove="selected.set(viewport().start + index)">
+      <button x-show="index < viewport().end - viewport().start" :disabled="index >= viewport().end - viewport().start" :aria-hidden="index >= viewport().end - viewport().start" :id="'result-' + (viewport().start + index)" type="button" tabindex="-1" role="option" :aria-posinset="viewport().start + index + 1" :aria-setsize="results().length" :aria-selected="index < viewport().end - viewport().start && viewport().start + index === selected()" :class="viewport().start + index === selected() ? 'result selected' : 'result'" @click="selected.set(viewport().start + index); run(item)" @mousemove="selectOnPointerMove($event, viewport().start + index)">
         <span class="item-icon" aria-hidden="true">
-          <img :if="['application', 'pantry', 'clipboard'].includes(item.kind) && item.icon" :src="item.icon" :class="item.package ? 'package-logo' : ''" alt="" width="34" height="34" loading="eager" decoding="async">
+          <img :if="['application', 'pantry', 'clipboard'].includes(item.kind) && item.icon" :src="item.icon" :class="item.package ? 'package-logo' : ''" alt="" width="34" height="34" :loading="item.kind === 'pantry' ? 'lazy' : 'eager'" decoding="async" referrerpolicy="no-referrer">
           <span :if="item.kind === 'application' && !item.icon" class="i-f7-square-grid-2x2"></span>
           <span :if="item.kind === 'pantry' && !item.icon" class="i-f7-cube-box"></span>
           <span :if="item.kind === 'quicklink'" class="i-f7-link"></span>
+          <span :if="item.kind === 'bookmark'" class="i-f7-bookmark"></span>
           <span :if="item.kind === 'snippet'" class="i-f7-text-alignleft"></span>
           <span :if="item.kind === 'clipboard' && !item.icon" class="i-f7-doc-on-clipboard"></span>
           <span :if="item.kind === 'calculator'" class="i-f7-number"></span>
@@ -1729,6 +1762,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
           <span :if="item.kind === 'window'" class="i-f7-macwindow"></span>
           <span :if="item.kind === 'contact'" class="i-f7-person-crop-circle"></span>
           <span :if="item.kind === 'event'" class="i-f7-calendar"></span>
+          <span :if="item.kind === 'music'" class="i-f7-music-note"></span>
           <span :if="item.kind === 'emoji'" class="i-f7-smiley"></span>
           <span :if="item.kind === 'password'" class="i-f7-lock"></span>
           <span :if="item.kind === 'mode'" class="i-f7-square-stack-3d-up"></span>
@@ -1740,7 +1774,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       </button>
       </div>
       <div :if="gridMode()" class="result-grid" :style="'grid-template-columns:repeat(' + gridColumnCount() + ',minmax(0,1fr))'">
-        <button :for="(item, index) in gridResults()" :key="item.key" type="button" tabindex="-1" role="option" :id="'result-' + (viewport().start + index)" :aria-posinset="viewport().start + index + 1" :aria-setsize="results().length" :aria-selected="viewport().start + index === selected()" :aria-label="item.subtitle ? item.title + ', ' + item.subtitle : item.title" :title="item.subtitle" :class="viewport().start + index === selected() ? 'tile selected' : 'tile'" @click="selected.set(viewport().start + index); run(item)" @mousemove="selected.set(viewport().start + index)">
+        <button :for="(item, index) in gridResults()" :key="item.key" type="button" tabindex="-1" role="option" :id="'result-' + (viewport().start + index)" :aria-posinset="viewport().start + index + 1" :aria-setsize="results().length" :aria-selected="viewport().start + index === selected()" :aria-label="item.subtitle ? item.title + ', ' + item.subtitle : item.title" :title="item.subtitle" :class="viewport().start + index === selected() ? 'tile selected' : 'tile'" @click="selected.set(viewport().start + index); run(item)" @mousemove="selectOnPointerMove($event, viewport().start + index)">
           <span class="tile-glyph" aria-hidden="true">{{ item.title }}</span>
         </button>
       </div>
@@ -1772,7 +1806,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     <button :if="active()?.id && ['quicklink', 'snippet', 'clipboard'].includes(active()?.kind)" type="button" class="footer-action" @click="remove()" aria-label="Delete selected saved item">Delete</button>
     <button :if="hasDetail()" type="button" class="footer-action" @click="showDetail()" aria-label="Show the full text">Full text <kbd>⌘ Y</kbd></button>
     <button :if="secondary().reveal" type="button" class="footer-action" @click="revealActive()" aria-label="Reveal in Finder">Reveal <kbd>⌘ ↵</kbd></button>
-    <button :if="secondary().copy" type="button" class="footer-action" @click="copySecondary()" :aria-label="active()?.kind === 'file' ? 'Copy path' : 'Copy contact detail'">{{ active()?.kind === 'file' ? 'Copy path' : 'Copy' }} <kbd>⇧⌘ C</kbd></button>
+    <button :if="secondary().copy" type="button" class="footer-action" @click="copySecondary()" :aria-label="active()?.kind === 'file' ? 'Copy path' : active()?.kind === 'bookmark' ? 'Copy URL' : 'Copy contact detail'">{{ active()?.kind === 'file' ? 'Copy path' : active()?.kind === 'bookmark' ? 'Copy URL' : 'Copy' }} <kbd>⇧⌘ C</kbd></button>
     <button type="button" class="ml-auto footer-action" @click="favorite()" :disabled="!active() || !isRankable(active().kind)" title="Favorite (Command D)" :aria-label="active()?.favorite ? 'Remove from favorites' : 'Add to favorites'" :aria-pressed="Boolean(active()?.favorite)">☆ <kbd>⌘ D</kbd></button>
     <button type="button" class="footer-action primary" @click="run()" :disabled="!active() || saving()">{{ actionLabel() }} <kbd>↵</kbd></button>
   </footer>
@@ -1930,9 +1964,9 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <section :if="settingsSection() === 'search'" class="settings-group">
         <h2>Find more, faster.</h2>
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().files" @change="saveSearch({ files: $event.target.checked })"> Search file names on this Mac</label>
+        <p class="help">Uses Spotlight's index. Library, hidden items, dependencies and app internals are skipped. File names stay on this Mac and are not stored.</p>
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().passwords" @change="saveSearch({ passwords: $event.target.checked })"> List saved 1Password logins by title</label>
         <p class="help">Titles and identifiers only. Scout never reads a secret and never holds a vault credential; choosing a result hands it back to 1Password. Needs the 1Password command line tool.</p>
-        <p class="help">Uses Spotlight's index. Library, hidden items, dependencies and app internals are skipped. File names stay on this Mac and are not stored.</p>
         <label for="web-engine">When you search, offer a web search with</label>
         <select id="web-engine" :value="searchSettings().web" @change="saveSearch({ web: $event.target.value })"><option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option><option value="brave">Brave Search</option><option value="kagi">Kagi</option><option value="off">Off</option></select>
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().currency" @change="saveSearch({ currency: $event.target.checked })"> Convert currencies</label>
@@ -2017,7 +2051,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
   <div :if="packageDetail()" class="editor" role="dialog" aria-modal="true" aria-label="Pantry package details">
     <div class="dialog-header" @mousedown="nativeWindow.startDrag()"><h1>{{ packageDetail().title }}</h1><button type="button" class="escape" @mousedown.stop="" @click="closePackage()" aria-label="Close package details">esc</button></div>
     <div class="dialog-body">
-      <div class="package-heading"><img :if="packageDetail().icon" :src="packageDetail().icon" class="package-logo" width="48" height="48" alt=""><div><h2>{{ packageDetail().title }}</h2><p class="help">{{ !packageCatalogued() ? 'Managed package' : packageDetail().package?.kind === 'app' ? 'Mac application' : packageDetail().package?.kind === 'cli' ? 'Command line tool' : packageDetail().package?.kind === 'font' ? 'Font' : 'Library' }} · {{ packageDetail().content }}</p></div></div>
+      <div class="package-heading"><img :if="packageDetail().icon" :src="packageDetail().icon" class="package-logo" width="48" height="48" alt="" referrerpolicy="no-referrer"><div><h2>{{ packageDetail().title }}</h2><p class="help">{{ !packageCatalogued() ? 'Managed package' : packageDetail().package?.kind === 'app' ? 'Mac application' : packageDetail().package?.kind === 'cli' ? 'Command line tool' : packageDetail().package?.kind === 'font' ? 'Font' : 'Library' }} · {{ packageDetail().content }}</p></div></div>
       <p class="package-description">{{ packageDetail().package?.description }}</p>
       <div class="flex gap-3 items-center"><span class="package-badge">{{ pantryInstalled().find(item => item.name === packageDetail().content)?.version || packageDetail().package?.latestVersion || 'Latest available' }}</span><button :if="packageDetail().package?.homepageUrl" type="button" class="text-action" @click="openLink(packageDetail().package.homepageUrl, 'pantry')">Project website ↗</button><button :if="packageDetail().package?.githubUrl" type="button" class="text-action" @click="openLink(packageDetail().package.githubUrl, 'pantry')">GitHub ↗</button></div>
       <div class="package-status" :class="{ 'package-status-error': packageError() || installJob()?.status === 'failed' || packageState()?.repair }" role="status" aria-live="polite" :aria-busy="packageState()?.active || packageState()?.checking">
@@ -2199,7 +2233,6 @@ header input:focus-visible { outline: none; }
 .settings .theme-options { gap: 8px; margin-bottom: 0; }
 .settings .theme-option { padding: 8px; }
 .settings .theme-preview { height: 38px; }
-.settings .system-preview { border-right-width: 35px; }
 .settings-detail-updates { padding-top: 16px; padding-bottom: 12px; }
 .settings-heading-compact { text-align: left; margin-bottom: 14px; }
 .settings-heading-compact .settings-hero-icon { display: none; }
@@ -2221,14 +2254,14 @@ header input:focus-visible { outline: none; }
 .update-download-label strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .update-progress { display: block; appearance: none; -webkit-appearance: none; overflow: hidden; width: 100%; height: 6px; border: 0; border-radius: 6px; background: var(--selected); }
 .update-progress::-webkit-progress-bar { border-radius: 6px; background: var(--selected); }
-.update-progress::-webkit-progress-value { border-radius: 6px; background: #087ff5; transition: width 250ms ease; }
-.update-progress::-moz-progress-bar { border-radius: 6px; background: #087ff5; }
-.update-progress-waiting::after { content: ''; display: block; width: 35%; height: 100%; border-radius: inherit; background: #087ff5; animation: update-download 1.4s ease-in-out infinite alternate; }
+.update-progress::-webkit-progress-value { border-radius: 6px; background: var(--accent); transition: width 250ms ease; }
+.update-progress::-moz-progress-bar { border-radius: 6px; background: var(--accent); }
+.update-progress-waiting::after { content: ''; display: block; width: 35%; height: 100%; border-radius: inherit; background: var(--accent); animation: update-download 1.4s ease-in-out infinite alternate; }
 .update-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding-top: 16px; }
 .update-actions .help { margin: 0 auto 0 0; }
 .update-actions button { flex-shrink: 0; font-size: 12px; }
-.update-primary { background: #0969da; color: #fff; }
-.update-primary:hover { background: #075cbf; }
+.update-primary { background: var(--accent); color: var(--surface); }
+.update-primary:hover { opacity: .9; }
 @keyframes update-download { from { transform: translateX(-25%); } to { transform: translateX(210%); } }
 @media (prefers-reduced-motion: no-preference) { .update-symbol-busy svg { animation: pantry-spin 1.8s linear infinite; } }
 @media (prefers-reduced-motion: reduce) { .update-progress::-webkit-progress-value { transition: none; } .update-progress-waiting::after { animation: none; width: 45%; margin-left: 27%; } }
@@ -2262,15 +2295,16 @@ header input:focus-visible { outline: none; }
 .theme-option { display: flex; flex-direction: column; gap: 9px; align-items: center; border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 12px; }
 .theme-option.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .theme-preview { display: block; width: 100%; height: 48px; border: 1px solid var(--border); border-radius: 5px; }
-.light-preview { background: #fefcf9; box-shadow: inset 0 -12px #f8e8de; }
-.dark-preview { background: #242320; box-shadow: inset 0 -12px #402e24; }
-.system-preview { background: linear-gradient(90deg, #fefcf9 50%, #242320 50%); }
+.light-preview { background: #fbfdff; box-shadow: inset 0 -12px #e4eeff; }
+.dark-preview { background: #151f2e; box-shadow: inset 0 -12px #243b60; }
+.system-preview { background: linear-gradient(90deg, #fbfdff 50%, #151f2e 50%); }
 .danger-button { font-size: 11px; color: var(--error-ink); border: 1px solid var(--border); border-radius: 5px; padding: 6px 10px; }
 .theme-editor { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .theme-type { display: flex; gap: 12px; }
 .theme-type > div:first-child { flex: 1; }
 .theme-type > div:last-child { width: 88px; }
 .theme-modes { display: flex; gap: 6px; }
+.theme-modes .tab.active { background: var(--selected); color: var(--ink); font-weight: 500; }
 .theme-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
 .theme-swatch { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
 .theme-swatch input[type=color] { width: 26px; height: 26px; flex: none; padding: 0; border: 1px solid var(--border); border-radius: 5px; background: none; }
@@ -2335,7 +2369,7 @@ header input:focus-visible { outline: none; }
 .usage-stats strong { font-size: 22px; font-weight: 600; }
 .usage-stats span { color: var(--muted); font-size: 11px; }
 .results, .dialog-body { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
-.package-logo { background: #f4efe7; border-radius: 8px; padding: 3px; }
+.package-logo { background: var(--icon-surface); border-radius: 8px; padding: 3px; }
 .package-badge { flex: 0 0 auto; color: var(--muted); font-size: 10px; border: 1px solid var(--line); padding: 3px 7px; border-radius: 5px; }
 .package-heading { display: flex; align-items: center; gap: 14px; }
 .package-heading img, .item-icon img { object-fit: contain; }
@@ -2345,7 +2379,7 @@ header input:focus-visible { outline: none; }
 .package-status { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
 .package-status strong { font-size: 13px; }
 .package-status p { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-.package-status-error { border-color: #c8805080; }
+.package-status-error { border-color: var(--error-ink); }
 .package-path { overflow-wrap: anywhere; }
 .package-details { margin-top: 14px; color: var(--muted); font-size: 12px; }
 .package-details summary { cursor: pointer; padding: 6px 0; }
