@@ -1,5 +1,38 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/launchpad/compare/v1.1.17...v1.2.0)
+
+## 🐛 Bug Fixes
+
+- **launch**: require explicit launched confirmation before skipping shell fallback ([35b68b0](https://github.com/stacksjs/launchpad/commit/35b68b0)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: add mobile GitHub link, sync blue screenshots, and improve form a11y ([947e0b5](https://github.com/stacksjs/launchpad/commit/947e0b5)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ui**: fix launcher icons, empty states, scroll preservation, and blue theme styles ([8c7cd5c](https://github.com/stacksjs/launchpad/commit/8c7cd5c)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **utils**: fix snippet escaping, browse traversal, clipboard search, and parsing ([27719b6](https://github.com/stacksjs/launchpad/commit/27719b6)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **calculator**: preserve exact integers and fix currency and unit conversions ([26cb48f](https://github.com/stacksjs/launchpad/commit/26cb48f)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **integrations**: fix Calendar, Music, Windows, Bookmarks, GitHub, Pantry, and Selection ([ea6e4f1](https://github.com/stacksjs/launchpad/commit/ea6e4f1)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **search**: enable searchText matching, raise 1Password cap, and fix navigation ([719ab48](https://github.com/stacksjs/launchpad/commit/719ab48)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **shortcuts**: fix shortcut recording, validation, and modal keyboard handling ([d45bee8](https://github.com/stacksjs/launchpad/commit/d45bee8)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **activity**: fix post-clear Pantry receipts, web links, and Pantry catalog sync ([0c5edcf](https://github.com/stacksjs/launchpad/commit/0c5edcf)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **desktop**: harden database recovery, file search, passwords, rates, and updates ([c3f4f8e](https://github.com/stacksjs/launchpad/commit/c3f4f8e)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **transfer**: preserve favorites on import and harden file I/O ([d08201e](https://github.com/stacksjs/launchpad/commit/d08201e)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## ⚡ Performance Improvements
+
+- **launch**: dismiss immediately and launch apps in background ([1d71237](https://github.com/stacksjs/launchpad/commit/1d71237)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 📝 Documentation
+
+- update privacy disclosures, README accuracy, brand notes, and buddy-bot owner ([e3fd683](https://github.com/stacksjs/launchpad/commit/e3fd683)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v1.2.0 ([3b81f7e](https://github.com/stacksjs/launchpad/commit/3b81f7e)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **store**: prepare Scout 1.0.1 blue listing assets ([5884862](https://github.com/stacksjs/launchpad/commit/5884862)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/launchpad/compare/v1.1.16...v1.1.17)
 
 ## ✨ Features
