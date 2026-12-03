@@ -4,6 +4,13 @@ description: "We built Scout as an internal keyboard launcher for our own Macs. 
 date: 2026-12-03
 author: Chris Breuer
 authorBio: Creator of Stacks and Scout. Building native Mac tools and TypeScript software in the open.
+image: /images/applications-light.jpg
+tags:
+  - macOS
+  - Productivity
+  - Pantry
+  - Open Source
+  - Scout
 featured: true
 ---
 

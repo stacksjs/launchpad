@@ -44,6 +44,20 @@ test('Scout blog builds via native Stacks BunPress pipeline with clean navbar, l
     const feedXml = readFileSync(join(outDir, 'feed.xml'), 'utf8')
     expect(feedXml).toContain('<title>Scout Blog</title>')
     expect(feedXml).toContain('https://scout.stacksjs.com/blog/introducing-scout')
+    expect(feedXml).toContain('<category>macOS</category>')
+    expect(feedXml).toContain('<content:encoded><![CDATA[')
+    expect(feedXml).toContain('https://scout.stacksjs.com/images/applications-light.jpg')
+
+    const feedJson = JSON.parse(readFileSync(join(outDir, 'feed.json'), 'utf8'))
+    expect(feedJson.version).toBe('https://jsonfeed.org/version/1.1')
+    expect(feedJson.feed_url).toBe('https://scout.stacksjs.com/blog/feed.json')
+    expect(feedJson.items[0].tags).toContain('Pantry')
+    expect(feedJson.items[0].image).toBe('https://scout.stacksjs.com/images/applications-light.jpg')
+    expect(feedJson.items[0].content_html).toContain('Raycast')
+
+    expect(indexHtml).toContain('application/rss+xml')
+    expect(indexHtml).toContain('application/feed+json')
+    expect(postHtml).toContain('application/rss+xml')
 
     const sitemapXml = readFileSync(join(outDir, 'sitemap.xml'), 'utf8')
     expect(sitemapXml).toContain('https://scout.stacksjs.com/blog')
