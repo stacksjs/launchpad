@@ -62,12 +62,32 @@ try {
   assert.deepEqual(errors, [])
   await page.setViewportSize({ width: 1120, height: 800 })
   await page.goto(`http://localhost:${server.port}/`)
+  for (const width of [1280, 768, 560, 375]) {
+    await page.setViewportSize({ width, height: 800 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `Marketing page must not overflow at ${width}px`)
+    const overlap = await page.locator('footer').evaluate(footer => {
+      const brand = footer.querySelector('a[href="/"]')?.getBoundingClientRect()
+      const credit = footer.querySelector('div > span')?.getBoundingClientRect()
+      if (!brand || !credit) return false
+      return brand.right > credit.left + 1 && brand.bottom > credit.top + 1 && credit.bottom > brand.top + 1
+    })
+    assert.equal(overlap, false, `Footer brand and credit must not overlap at ${width}px`)
+  }
+  await page.setViewportSize({ width: 1120, height: 800 })
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Blog', exact: true }).click()
   await page.waitForURL(`http://localhost:${server.port}/blog`)
   await page.getByRole('heading', { name: 'Scout Blog', level: 1 }).waitFor()
+  for (const width of [1280, 768, 375]) {
+    await page.setViewportSize({ width, height: 800 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `Blog index must not overflow at ${width}px`)
+  }
   await page.getByRole('link', { name: /Scout 1\.0: Opening up our Mac launcher/ }).click()
   await page.waitForURL(`http://localhost:${server.port}/blog/introducing-scout`)
   await page.getByRole('heading', { name: 'Scout 1.0: Opening up our Mac launcher', level: 1 }).waitFor()
+  for (const width of [1280, 768, 375]) {
+    await page.setViewportSize({ width, height: 800 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `Blog post must not overflow at ${width}px`)
+  }
   assert.deepEqual(errors, [])
   console.log('Marketing subscription and blog acceptance passed: native Stacks endpoint, validation, outage retry, pending state, success, duplicate prevention, responsive layout, and BunPress blog navigation.')
 }

@@ -2,11 +2,11 @@ import { expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildBlog } from '@stacksjs/actions/blog'
 import { loadPost, loadPosts } from '@stacksjs/cms/blog'
 import blogConfig from '../config/blog'
+import { buildScoutBlog } from '../scripts/build-blog'
 
-test('Scout blog builds via native Stacks BunPress pipeline with listing, launch post, RSS, and sitemap', async () => {
+test('Scout blog builds via native Stacks BunPress pipeline with clean navbar, launch post, RSS, and sitemap', async () => {
   expect(blogConfig.url).toBe('https://scout.stacksjs.com')
   expect(blogConfig.title).toBe('Scout Blog')
 
@@ -17,21 +17,29 @@ test('Scout blog builds via native Stacks BunPress pipeline with listing, launch
   expect(launchPost?.title).toBe('Scout 1.0: Opening up our Mac launcher')
   expect(launchPost?.date).toBe('2026-12-03')
   expect(launchPost?.featured).toBe(true)
+  expect(launchPost?.body).toContain('Raycast')
+  expect(launchPost?.body).toContain('Pantry')
+  expect(launchPost?.body).not.toContain('—')
 
   const outDir = mkdtempSync(join(tmpdir(), 'scout-blog-test-'))
   try {
-    await buildBlog({ outDir, baseUrl: 'https://scout.stacksjs.com' })
+    await buildScoutBlog(outDir, outDir)
 
     const indexHtml = readFileSync(join(outDir, 'index.html'), 'utf8')
-    expect(indexHtml).toContain('Scout Blog')
-    expect(indexHtml).toContain('/blog/introducing-scout')
-    expect(indexHtml).toContain('Scout 1.0: Opening up our Mac launcher')
+    const indexBody = indexHtml.slice(indexHtml.indexOf('<body'))
+    expect(indexBody.match(/Scout Blog/g)?.length).toBe(1)
+    expect(indexBody).toContain('<span class="BPNavBarTitle-text">Scout</span>')
+    expect(indexBody).not.toContain('<button class="BPNavBarSearch"')
+    expect(indexBody).toContain('/blog/introducing-scout')
 
     const postHtml = readFileSync(join(outDir, 'introducing-scout', 'index.html'), 'utf8')
-    expect(postHtml).toContain('Scout 1.0: Opening up our Mac launcher')
-    expect(postHtml).toContain('v1.2.0')
-    expect(postHtml).toContain('Chris Breuer')
-    expect(postHtml).toContain('/images/applications-light.jpg')
+    const postBody = postHtml.slice(postHtml.indexOf('<body'))
+    expect(postBody).toContain('<span class="BPNavBarTitle-text">Scout</span>')
+    expect(postBody).toContain('<h1>Scout 1.0: Opening up our Mac launcher</h1>')
+    expect(postBody).toContain('Raycast')
+    expect(postBody).toContain('v1.2.0')
+    expect(postBody).toContain('/images/applications-light.jpg')
+    expect(postBody).toContain('/images/pantry.jpg')
 
     const feedXml = readFileSync(join(outDir, 'feed.xml'), 'utf8')
     expect(feedXml).toContain('<title>Scout Blog</title>')

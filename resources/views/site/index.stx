@@ -46,16 +46,16 @@ async function subscribeUpdates() {
 </head>
 <body class="m-0 antialiased text-[#142238] bg-[#f5f8fd]">
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="flex gap-5 items-center justify-between mx-auto px-5 md:px-10 h-[72px] max-w-[1280px]">
-    <a class="flex gap-2 items-center font-semibold text-lg tracking-tight" href="/" aria-label="Scout home">
-      <img src="/images/scout.svg" width="40" height="40" alt="" class="h-10 w-10" loading="eager">
-      Scout
+  <header class="flex gap-4 items-center justify-between mx-auto px-5 md:px-10 h-[72px] max-w-[1280px]">
+    <a class="flex gap-2 items-center shrink-0 font-semibold text-lg tracking-tight whitespace-nowrap" href="/" aria-label="Scout home">
+      <img src="/images/scout.svg" width="40" height="40" alt="" class="shrink-0 h-9 w-9 sm:h-10 sm:w-10" loading="eager">
+      <span>Scout</span>
     </a>
-    <nav aria-label="Main navigation" class="flex gap-5 items-center md:gap-8 font-medium text-sm">
-      <a href="#features" class="hidden sm:block text-slate-600 hover:text-slate-950">Features</a>
-      <a href="#pantry" class="hidden sm:block text-slate-600 hover:text-slate-950">Pantry</a>
-      <a href="/blog" class="text-slate-600 hover:text-slate-950">Blog</a>
-      <a href="https://github.com/stacksjs/launchpad" class="text-slate-600 hover:text-slate-950">GitHub <span aria-hidden="true">↗</span></a>
+    <nav aria-label="Main navigation" class="flex gap-4 items-center md:gap-7 font-medium text-sm">
+      <a href="#features" class="hidden md:block text-slate-600 whitespace-nowrap hover:text-slate-950">Features</a>
+      <a href="#pantry" class="hidden md:block text-slate-600 whitespace-nowrap hover:text-slate-950">Pantry</a>
+      <a href="/blog" class="text-slate-600 whitespace-nowrap hover:text-slate-950">Blog</a>
+      <a href="https://github.com/stacksjs/launchpad" class="hidden sm:block text-slate-600 whitespace-nowrap hover:text-slate-950">GitHub <span aria-hidden="true">↗</span></a>
       <a href="https://github.com/stacksjs/launchpad/releases/latest" class="button button-small">Download for Mac</a>
     </nav>
   </header>
@@ -156,12 +156,12 @@ async function subscribeUpdates() {
     </section>
   </main>
 
-  <footer class="flex flex-col gap-5 justify-between sm:flex-row mx-auto px-5 py-8 md:px-10 max-w-[1280px] text-slate-600 text-sm">
-    <div class="inline-flex gap-2 items-center">
-      <a href="/" class="inline-flex gap-2 items-center font-semibold text-slate-900"><img src="/images/scout.svg" width="24" height="24" alt="" loading="lazy">Scout</a>
-      <span>Built with <a href="https://stacksjs.com" class="font-medium text-slate-900">Stacks</a>.</span>
+  <footer class="flex flex-col gap-5 justify-between lg:flex-row lg:items-center mx-auto px-5 py-8 md:px-10 max-w-[1280px] text-slate-600 text-sm border-slate-200 border-t">
+    <div class="flex flex-wrap gap-x-3 gap-y-1 items-center shrink-0">
+      <a href="/" class="inline-flex gap-2 items-center shrink-0 font-semibold text-slate-900 whitespace-nowrap"><img src="/images/scout.svg" width="24" height="24" alt="" class="shrink-0 h-6 w-6" loading="lazy"><span>Scout</span></a>
+      <span class="whitespace-nowrap">Built with <a href="https://stacksjs.com" class="font-medium text-slate-900 hover:underline">Stacks</a>.</span>
     </div>
-    <nav class="flex flex-wrap gap-6" aria-label="Footer navigation"><a href="/blog" class="hover:text-slate-950">Blog</a><a href="#updates" class="hover:text-slate-950">Subscribe for updates</a><a href="https://github.com/stacksjs/launchpad" class="hover:text-slate-950">GitHub</a><a href="https://bsky.app/profile/stacksjs.com" class="hover:text-slate-950">Follow Stacks</a><a href="https://pantry.dev" class="hover:text-slate-950">Pantry</a><a href="https://github.com/stacksjs/launchpad/blob/main/PRIVACY.md" class="hover:text-slate-950">Privacy</a><a href="https://github.com/stacksjs/launchpad/issues" class="hover:text-slate-950">Issues</a><a href="https://github.com/stacksjs/launchpad/issues/new" class="hover:text-slate-950">Report an issue</a></nav>
+    <nav class="flex flex-wrap gap-x-6 gap-y-2.5" aria-label="Footer navigation"><a href="/blog" class="whitespace-nowrap hover:text-slate-950">Blog</a><a href="#updates" class="whitespace-nowrap hover:text-slate-950">Subscribe for updates</a><a href="https://github.com/stacksjs/launchpad" class="whitespace-nowrap hover:text-slate-950">GitHub</a><a href="https://bsky.app/profile/stacksjs.com" class="whitespace-nowrap hover:text-slate-950">Follow Stacks</a><a href="https://pantry.dev" class="whitespace-nowrap hover:text-slate-950">Pantry</a><a href="https://github.com/stacksjs/launchpad/blob/main/PRIVACY.md" class="whitespace-nowrap hover:text-slate-950">Privacy</a><a href="https://github.com/stacksjs/launchpad/issues" class="whitespace-nowrap hover:text-slate-950">Issues</a><a href="https://github.com/stacksjs/launchpad/issues/new" class="whitespace-nowrap hover:text-slate-950">Report an issue</a></nav>
   </footer>
 </body>
 </html>
@@ -197,6 +197,6 @@ async function subscribeUpdates() {
   .faq-content p { margin: 0 0 12px; }
   .faq-content a { color: #215ccf; text-decoration: underline; text-underline-offset: 3px; }
   pre { max-width: 100%; overflow-x: auto; margin: 16px 0; padding: 15px; border: 1px solid #dce6f2; border-radius: 8px; background: #eff5fe; color: #142238; font-size: 12px; }
-  @media (max-width: 420px) { header nav { gap: 12px; } header nav > a:not(.button) { display: none; } }
+  @media (max-width: 420px) { header nav { gap: 12px; } .button-small { padding: 8px 12px; } }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; } }
 </style>
