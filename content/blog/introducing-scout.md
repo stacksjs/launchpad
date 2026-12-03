@@ -15,11 +15,27 @@ If you check the GitHub releases page, you will see `v1.2.0` instead of `v1.0.0`
 
 ## Why we built our own launcher
 
-Most of us have used Spotlight, Alfred, or Raycast for years. They are good tools, and we were not trying to invent a new category.
+Credit where it is due: [Raycast](https://www.raycast.com) deserves a lot of the inspiration behind Scout, alongside Spotlight and Alfred. Raycast proved how much work belongs inside `Command + Space` once a launcher goes past opening apps and treats clipboard history, snippets, quicklinks, window switching, and GitHub as everyday tools.
 
-We built Scout anyway for two reasons. First, we wanted a launcher wired directly into the tools we work in all day: GitHub repositories and pull requests, local Pantry packages, snippets, quicklinks, and plain clipboard history without a subscription or a cloud account sitting in the middle.
+We built Scout anyway for two reasons. First, we wanted a launcher we own end to end, free and open source, wired straight into the tools we use all day without a subscription or a cloud account sitting in the middle. Your clipboard history, saved commands, preferences, and usage records stay in a local SQLite database on your Mac.
 
-Second, we wanted a real Mac app to run on our own stack every day. Scout is built with [Stacks](https://stacksjs.com), `stx`, and Craft, with a local SQLite database for saved commands, preferences, clipboard history, and usage counts. Living in an app you summon with `Command + Space` all day long is a fast way to find every slow path in a desktop runtime.
+Second, we wanted a real Mac app running on our own stack every day. Scout is built with [Stacks](https://stacksjs.com), `stx`, and Craft. Living in an app you summon with `Command + Space` all day long is a fast way to find every slow path in a desktop runtime.
+
+## Built around Pantry
+
+One of the main reasons Scout exists is its integration with [Pantry](https://pantry.dev), our native package manager for macOS apps, CLI tools, libraries, and fonts.
+
+In Scout, your day-to-day search (`All`) keeps installed Mac applications, saved commands, and installed Pantry packages right beside each other. When you want to find something new, switch to the `Pantry` tab to browse the full Pantry catalog right from the keyboard, complete with original package logos, descriptions, versions, and upstream links. You can search the catalog before connecting anything.
+
+![The Pantry catalog inside Scout with package details and install status](/images/pantry.jpg)
+
+When you connect Scout to Pantry's local desktop service, Scout becomes a front end for installing and managing packages under your user account:
+
+- Run `pantry desktop setup --yes` once, then paste the single-use pairing code into Settings > Pantry. Scout stores the connection token in macOS Keychain.
+- Click Install on any Mac app, CLI tool, library, or font in the catalog and watch the live job status (queued, running, succeeded, or failed) with collapsible operation logs right inside the details sheet.
+- Switch to Pantry > Installed (or Settings > Pantry > Manage installed packages) to inspect everything Pantry manages on your Mac, reinstall the latest version, or uninstall with confirmation. Removal moves Pantry-managed user files to Trash without touching your app data or preferences.
+
+If you install a Mac app through Pantry, it shows up in Scout's regular application search as soon as the job finishes, ready to open on `Command + Space`.
 
 ## What changed before opening it up
 
@@ -34,7 +50,7 @@ Other changes came straight from living in the app:
 - Clipboard history is opt-in, stays in your local database, and lets you filter by source app, preview full entries, turn a copy into a reusable snippet, or clear everything at once.
 - Local usage records (sessions, opens, palette time, and Pantry install counts) never leave your Mac, and search queries, URLs, and clipboard contents are excluded from them.
 
-## What is in Scout today
+## What else is in Scout today
 
 Scout runs from your menu bar with no Dock icon and opens on `Command + Space`. Right now it covers:
 
@@ -45,10 +61,6 @@ Scout runs from your menu bar with no Dock icon and opens on `Command + Space`. 
 - GitHub search for repositories, issues, pull requests, review requests, and notifications, using a personal access token stored in macOS Keychain if you want private repos.
 - Browser bookmarks (Chrome, Brave, Edge, Vivaldi, Chromium, and Arc), open window switching, Contacts, Calendar, Apple Music, 1Password titles via `op`, emoji, and macOS system commands.
 - Custom light and dark themes, plus one-file JSON settings export and folder sync with conflict review.
-
-![The Pantry catalog inside Scout with package details and install status](/images/pantry.jpg)
-
-It also pairs with [Pantry](https://pantry.dev). You can search Pantry's catalog of Mac apps, CLI tools, libraries, and fonts inside Scout, inspect what is installed, and trigger installs or removals through Pantry's local desktop service.
 
 ## How to try it
 
@@ -61,14 +73,6 @@ pantry install launchpad
 ```
 
 Otherwise, grab the signed and notarized download from the [latest GitHub release](https://github.com/stacksjs/launchpad/releases/latest), unzip it, open the disk image, and drag Scout into Applications. Open it once, turn on Launch at login in General settings if you want it ready after a restart, and use Software Update whenever you want to pull new releases automatically.
-
-To wire up Pantry installs inside Scout, run:
-
-```sh
-pantry desktop setup --yes
-```
-
-Then enter the single-use pairing code under Settings > Pantry.
 
 The source is public under the MIT license at [github.com/stacksjs/launchpad](https://github.com/stacksjs/launchpad). If you run into a bug, want a shortcut to behave differently, or have an idea worth building, open an issue on GitHub or [subscribe on the home page](/#updates) for future release notes.
 
