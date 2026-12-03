@@ -38,6 +38,7 @@ async function subscribeUpdates() {
   <meta name="twitter:image" content="https://scout.stacksjs.com/social/og.jpg">
   <meta name="twitter:image:alt" content="Scout app search with the Scout logo and Command + Space shortcut.">
   <link rel="canonical" href="https://scout.stacksjs.com/">
+  <link rel="alternate" type="application/rss+xml" title="Scout Blog" href="/blog/feed.xml">
   <link rel="icon" href="/images/scout.png" type="image/png">
   <link rel="icon" href="/images/scout.svg" type="image/svg+xml" sizes="any">
   <link rel="apple-touch-icon" href="/images/scout.png">
@@ -53,6 +54,7 @@ async function subscribeUpdates() {
     <nav aria-label="Main navigation" class="flex gap-5 items-center md:gap-8 font-medium text-sm">
       <a href="#features" class="hidden sm:block text-slate-600 hover:text-slate-950">Features</a>
       <a href="#pantry" class="hidden sm:block text-slate-600 hover:text-slate-950">Pantry</a>
+      <a href="/blog" class="text-slate-600 hover:text-slate-950">Blog</a>
       <a href="https://github.com/stacksjs/launchpad" class="text-slate-600 hover:text-slate-950">GitHub <span aria-hidden="true">↗</span></a>
       <a href="https://github.com/stacksjs/launchpad/releases/latest" class="button button-small">Download for Mac</a>
     </nav>
@@ -64,7 +66,10 @@ async function subscribeUpdates() {
         <p class="mb-5 font-semibold text-[#215ccf] text-xs tracking-[0.16em] uppercase">Keyboard launcher for Mac</p>
         <h1 id="hero-title" class="m-0 max-w-[14ch] font-semibold leading-[1.04] text-5xl tracking-[-0.055em] md:text-6xl">Apps, files, and commands.</h1>
         <p class="mb-7 mt-6 max-w-[34ch] leading-relaxed text-lg text-slate-600">Press Command + Space to open an app, find a file, or pull up something you copied.</p>
-        <a href="https://github.com/stacksjs/launchpad/releases/latest" class="button">Download for Mac <span aria-hidden="true">↓</span></a>
+        <div class="flex flex-wrap gap-x-6 gap-y-4 items-center">
+          <a href="https://github.com/stacksjs/launchpad/releases/latest" class="button">Download for Mac <span aria-hidden="true">↓</span></a>
+          <a href="/blog/introducing-scout" class="font-semibold text-[#215ccf] text-sm hover:text-[#174698]">Read the 1.0 post <span aria-hidden="true">→</span></a>
+        </div>
       </div>
       <figure class="m-0 min-w-0">
         <div class="product-frame">
@@ -156,7 +161,7 @@ async function subscribeUpdates() {
       <a href="/" class="inline-flex gap-2 items-center font-semibold text-slate-900"><img src="/images/scout.svg" width="24" height="24" alt="" loading="lazy">Scout</a>
       <span>Built with <a href="https://stacksjs.com" class="font-medium text-slate-900">Stacks</a>.</span>
     </div>
-    <nav class="flex flex-wrap gap-6" aria-label="Footer navigation"><a href="#updates" class="hover:text-slate-950">Subscribe for updates</a><a href="https://github.com/stacksjs/launchpad" class="hover:text-slate-950">GitHub</a><a href="https://bsky.app/profile/stacksjs.com" class="hover:text-slate-950">Follow Stacks</a><a href="https://pantry.dev" class="hover:text-slate-950">Pantry</a><a href="https://github.com/stacksjs/launchpad/blob/main/PRIVACY.md" class="hover:text-slate-950">Privacy</a><a href="https://github.com/stacksjs/launchpad/issues" class="hover:text-slate-950">Issues</a><a href="https://github.com/stacksjs/launchpad/issues/new" class="hover:text-slate-950">Report an issue</a></nav>
+    <nav class="flex flex-wrap gap-6" aria-label="Footer navigation"><a href="/blog" class="hover:text-slate-950">Blog</a><a href="#updates" class="hover:text-slate-950">Subscribe for updates</a><a href="https://github.com/stacksjs/launchpad" class="hover:text-slate-950">GitHub</a><a href="https://bsky.app/profile/stacksjs.com" class="hover:text-slate-950">Follow Stacks</a><a href="https://pantry.dev" class="hover:text-slate-950">Pantry</a><a href="https://github.com/stacksjs/launchpad/blob/main/PRIVACY.md" class="hover:text-slate-950">Privacy</a><a href="https://github.com/stacksjs/launchpad/issues" class="hover:text-slate-950">Issues</a><a href="https://github.com/stacksjs/launchpad/issues/new" class="hover:text-slate-950">Report an issue</a></nav>
   </footer>
 </body>
 </html>

@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict'
 import { resolve, join } from 'node:path'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, statSync } from 'node:fs'
 const root = resolve('dist/site')
 const server = Bun.serve({ port: 0, async fetch(request) {
   const path = decodeURIComponent(new URL(request.url).pathname)
-  const file = resolve(root, path === '/' ? 'index.html' : `.${path}`)
-  if (!file.startsWith(root + '/')) return new Response('missing', { status: 404 })
-  const content = Bun.file(file)
-  return await content.exists() ? new Response(content) : new Response('missing', { status: 404 })
+  const target = resolve(root, path === '/' ? 'index.html' : `.${path}`)
+  if (!target.startsWith(root + '/')) return new Response('missing', { status: 404 })
+  for (const candidate of [target, join(target, 'index.html')]) {
+    try {
+      if (statSync(candidate).isFile()) return new Response(Bun.file(candidate))
+    }
+    catch {}
+  }
+  return new Response('missing', { status: 404 })
 } })
 const { chromium } = await import(process.env.LAUNCHPAD_PLAYWRIGHT_MODULE || 'playwright')
 const browser = await chromium.launch({ headless: true, ...(process.env.LAUNCHPAD_BROWSER_EXECUTABLE ? { executablePath: process.env.LAUNCHPAD_BROWSER_EXECUTABLE } : {}) })
@@ -55,6 +60,15 @@ try {
     await page.screenshot({ path: join(root, '..', 'ui-evidence', `subscription-${width}.png`) })
   }
   assert.deepEqual(errors, [])
-  console.log('Marketing subscription acceptance passed: native Stacks endpoint, validation, outage retry, pending state, success, duplicate prevention and responsive layout.')
+  await page.setViewportSize({ width: 1120, height: 800 })
+  await page.goto(`http://localhost:${server.port}/`)
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Blog', exact: true }).click()
+  await page.waitForURL(`http://localhost:${server.port}/blog`)
+  await page.getByRole('heading', { name: 'Scout Blog', level: 1 }).waitFor()
+  await page.getByRole('link', { name: /Scout 1\.0: Opening up our Mac launcher/ }).click()
+  await page.waitForURL(`http://localhost:${server.port}/blog/introducing-scout`)
+  await page.getByRole('heading', { name: 'Scout 1.0: Opening up our Mac launcher', level: 1 }).waitFor()
+  assert.deepEqual(errors, [])
+  console.log('Marketing subscription and blog acceptance passed: native Stacks endpoint, validation, outage retry, pending state, success, duplicate prevention, responsive layout, and BunPress blog navigation.')
 }
 finally { await browser.close(); server.stop(true) }

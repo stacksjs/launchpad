@@ -33,7 +33,8 @@
   "scripts": {
     "dev": "./buddy dev",
     "build": "./buddy build",
-    "build:site": "bun run generate:brand && ./buddy generate:images --social && ./buddy build --site",
+    "build:blog": "bun scripts/build-blog.ts",
+    "build:site": "bun run generate:brand && ./buddy generate:images --social && ./buddy build --site && bun run build:blog",
     "generate:brand": "bun scripts/generate-brand.ts",
     "package": "./buddy package",
     "release:patch": "./buddy release --bump patch",
