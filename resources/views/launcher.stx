@@ -1757,7 +1757,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
           <span :if="item.kind === 'calculator'" class="i-f7-number"></span>
           <span :if="item.kind === 'github'" class="i-f7-chevron-left-slash-chevron-right"></span>
           <span :if="item.kind === 'file'" :class="item.subtitle.startsWith('Folder') ? 'i-f7-folder' : 'i-f7-doc'"></span>
-          <span :if="item.kind === 'system' || item.kind === 'setup'" class="i-f7-gear-alt"></span>
+          <span :if="item.kind === 'system' || item.kind === 'setup'" :class="item.kind === 'system' && item.content === 'empty-trash' ? 'i-f7-trash' : 'i-f7-gear-alt'"></span>
           <span :if="item.kind === 'web'" class="i-f7-globe"></span>
           <span :if="item.kind === 'window'" class="i-f7-macwindow"></span>
           <span :if="item.kind === 'contact'" class="i-f7-person-crop-circle"></span>
