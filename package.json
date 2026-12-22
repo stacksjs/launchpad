@@ -1,6 +1,6 @@
 {
   "name": "launchpad",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "A keyboard-first native macOS launcher",
   "stacks": {
     "type": "native"

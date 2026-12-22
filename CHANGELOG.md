@@ -1,5 +1,35 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/launchpad/compare/v1.2.0...v1.2.1)
+
+## ✨ Features
+
+- **blog**: add 16:9 editorial cover screenshot for Scout 1.0 post ([742adfd](https://github.com/stacksjs/launchpad/commit/742adfd)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **blog**: emit full-content RSS 2.0, JSON Feed 1.1, and feed auto-discovery ([095a87b](https://github.com/stacksjs/launchpad/commit/095a87b)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **blog**: add BunPress blog and Scout 1.0 launch post ([431afc4](https://github.com/stacksjs/launchpad/commit/431afc4)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **ui**: use trash icon for Empty Trash action ([793a6e9](https://github.com/stacksjs/launchpad/commit/793a6e9)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **blog**: satisfy PostMeta type in build-blog fallback ([862af3c](https://github.com/stacksjs/launchpad/commit/862af3c)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: polish blog layout, navbar brand, and marketing responsiveness ([35022b1](https://github.com/stacksjs/launchpad/commit/35022b1)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 📝 Documentation
+
+- **blog**: credit Raycast and detail Pantry integration in Scout 1.0 post ([8f9eebe](https://github.com/stacksjs/launchpad/commit/8f9eebe)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## ✅ Tests
+
+- **blog**: update feed cover image expectation ([7508599](https://github.com/stacksjs/launchpad/commit/7508599)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v1.2.1 ([739de15](https://github.com/stacksjs/launchpad/commit/739de15)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/launchpad/compare/v1.1.17...v1.2.0)
 
 ## 🐛 Bug Fixes
