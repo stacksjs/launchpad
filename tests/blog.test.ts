@@ -52,7 +52,7 @@ test('Scout blog builds via native Stacks BunPress pipeline with clean navbar, l
     expect(feedJson.version).toBe('https://jsonfeed.org/version/1.1')
     expect(feedJson.feed_url).toBe('https://scout.stacksjs.com/blog/feed.json')
     expect(feedJson.items[0].tags).toContain('Pantry')
-    expect(feedJson.items[0].image).toBe('https://scout.stacksjs.com/images/applications-light.jpg')
+    expect(feedJson.items[0].image).toBe('https://scout.stacksjs.com/images/blog/introducing-scout-cover.jpg')
     expect(feedJson.items[0].content_html).toContain('Raycast')
 
     expect(indexHtml).toContain('application/rss+xml')
