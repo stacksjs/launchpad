@@ -6,8 +6,9 @@ export default {
   bundleId: 'com.stacksjs.launchpad', bundleStyle: 'executable',
   category: 'public.app-category.productivity', minimumSystemVersion: '15.0',
   systemTray: true, menubarOnly: false, hideDockIcon: true, runtimeProfile: 'webview',
+  capabilities: ['appleScript', 'autoLaunch', 'clipboard', 'dialog', 'fs', 'keychain', 'permissions', 'serviceMenu', 'shell', 'shortcuts'],
   backend: { entry: 'app/Desktop/api.ts', maxRequestBodySize: 131072 },
-  window: { title: 'Scout', width: 720, height: 450, frameless: true, transparent: false, cornerRadius: 12, resizable: false, alwaysOnTop: true, startHidden: true },
+  window: { title: 'Scout', width: 720, height: 450, frameless: true, transparent: true, cornerRadius: 16, vibrancy: 'glass', resizable: false, alwaysOnTop: true, startHidden: true },
   infoPlist: {
     ITSAppUsesNonExemptEncryption: false,
     LSUIElement: true,

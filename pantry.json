@@ -2,8 +2,8 @@
   "native": {
     "environment": "production",
     "runtime": {
-      "version": "0.0.499",
-      "revision": "ad6ed1d0d4a069e52dbf5c9b64458da2709689bc"
+      "version": "0.0.603",
+      "revision": "b5365dd7d9624407423695ee08716c6a9b7f32f0"
     },
     "macos": {
       "notarize": true,
