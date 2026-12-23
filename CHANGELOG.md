@@ -1,5 +1,19 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/launchpad/compare/v1.2.1...v1.2.2)
+
+## ✨ Features
+
+- **ui**: add native macOS Liquid Glass backdrop and frosted palette styling ([7a51d0d](https://github.com/stacksjs/launchpad/commit/7a51d0d)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v1.2.2 ([6d288dc](https://github.com/stacksjs/launchpad/commit/6d288dc)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/launchpad/compare/v1.2.0...v1.2.1)
 
 ## ✨ Features
