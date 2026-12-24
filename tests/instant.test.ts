@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { baseConversionResult, colorResults, directPathResult, directUrlResult, instantResults, utilityResults } from '../resources/functions/instant'
+import { baseConversionResult, colorResults, directPathResult, directUrlResult, instantResults, textAndTimeResults, utilityResults } from '../resources/functions/instant'
 
 test('hex, rgb and hsl colors convert accurately and carry a live hex swatch', () => {
   const fromHex = colorResults('#ff3b30')
@@ -73,4 +73,33 @@ test('instantResults routes colors, bases, timestamps, urls and paths in priorit
   expect(instantResults('bughq.org')[0]?.kind).toBe('quicklink')
   expect(instantResults('~/Code', { home: '/Users/chris' })[0]?.content).toBe('/Users/chris/Code')
   expect(instantResults('Safari')).toEqual([])
+})
+
+test('world clock, date math, random integers, codecs and text transforms work offline', () => {
+  const fixed = Date.UTC(2026, 11, 24, 12, 0, 0)
+  const tokyo = textAndTimeResults('time in tokyo', { now: () => fixed })
+  expect(tokyo).toHaveLength(1)
+  expect(tokyo[0]?.title).toContain('Tokyo')
+  expect(tokyo[0]?.subtitle).toContain('World clock')
+
+  const today = textAndTimeResults('today', { now: () => fixed })
+  expect(today[0]?.content).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+
+  const until = textAndTimeResults('days until 2027-01-01', { now: () => fixed })
+  expect(until[0]?.title).toContain('until 2027-01-01')
+  expect(Number(until[0]?.content)).toBeGreaterThanOrEqual(7)
+  expect(Number(until[0]?.content)).toBeLessThanOrEqual(9)
+
+  const rand = textAndTimeResults('rand 1 6', { randomInt: () => 4 })
+  expect(rand[0]?.content).toBe('4')
+
+  expect(textAndTimeResults('base64 hello world')[0]?.content).toBe('aGVsbG8gd29ybGQ=')
+  expect(textAndTimeResults('b64decode aGVsbG8gd29ybGQ=')[0]?.content).toBe('hello world')
+  expect(textAndTimeResults('b64decode !!!not-valid!!!')).toEqual([])
+  expect(textAndTimeResults('urlencode a & b')[0]?.content).toBe('a%20%26%20b')
+  expect(textAndTimeResults('urldecode a%20%26%20b')[0]?.content).toBe('a & b')
+  expect(textAndTimeResults('slug Hello, Café World!')[0]?.content).toBe('hello-cafe-world')
+  expect(textAndTimeResults('len Hello world')[0]).toMatchObject({ title: '11 characters · 2 words', content: '11' })
+  expect(textAndTimeResults('upper scout')[0]?.content).toBe('SCOUT')
+  expect(textAndTimeResults('lower SCOUT')[0]?.content).toBe('scout')
 })

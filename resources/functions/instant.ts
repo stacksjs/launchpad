@@ -4,6 +4,7 @@ export interface InstantOptions {
   home?: string
   now?: () => number
   uuid?: () => string
+  randomInt?: (min: number, max: number) => number
 }
 
 const knownTlds = new Set([
@@ -242,7 +243,210 @@ export function directPathResult(raw: string, home = ''): Result | null {
   }
 }
 
-/** Instant answers evaluated locally on every query before web fallback: colors, bases, timestamps, UUIDs, URLs, and paths. */
+function cryptoRandomInt(min: number, max: number): number {
+  const span = max - min + 1
+  if (span <= 1) return min
+  const buf = new Uint32Array(1)
+  const limit = Math.floor(0x1_0000_0000 / span) * span
+  while (true) {
+    crypto.getRandomValues(buf)
+    if (buf[0]! < limit) return min + (buf[0]! % span)
+  }
+}
+
+const worldTimeZones: Record<string, { zone: string, label: string }> = {
+  utc: { zone: 'UTC', label: 'UTC' },
+  gmt: { zone: 'Etc/GMT', label: 'GMT' },
+  pst: { zone: 'America/Los_Angeles', label: 'Pacific Time' },
+  pdt: { zone: 'America/Los_Angeles', label: 'Pacific Time' },
+  mst: { zone: 'America/Denver', label: 'Mountain Time' },
+  cst: { zone: 'America/Chicago', label: 'Central Time' },
+  est: { zone: 'America/New_York', label: 'Eastern Time' },
+  edt: { zone: 'America/New_York', label: 'Eastern Time' },
+  cet: { zone: 'Europe/Berlin', label: 'Central European Time' },
+  ist: { zone: 'Asia/Kolkata', label: 'India Standard Time' },
+  jst: { zone: 'Asia/Tokyo', label: 'Japan Standard Time' },
+  aest: { zone: 'Australia/Sydney', label: 'Sydney' },
+  sf: { zone: 'America/Los_Angeles', label: 'San Francisco' },
+  'san francisco': { zone: 'America/Los_Angeles', label: 'San Francisco' },
+  la: { zone: 'America/Los_Angeles', label: 'Los Angeles' },
+  'los angeles': { zone: 'America/Los_Angeles', label: 'Los Angeles' },
+  seattle: { zone: 'America/Los_Angeles', label: 'Seattle' },
+  vancouver: { zone: 'America/Vancouver', label: 'Vancouver' },
+  austin: { zone: 'America/Chicago', label: 'Austin' },
+  chicago: { zone: 'America/Chicago', label: 'Chicago' },
+  'mexico city': { zone: 'America/Mexico_City', label: 'Mexico City' },
+  nyc: { zone: 'America/New_York', label: 'New York' },
+  'new york': { zone: 'America/New_York', label: 'New York' },
+  toronto: { zone: 'America/Toronto', label: 'Toronto' },
+  'sao paulo': { zone: 'America/Sao_Paulo', label: 'São Paulo' },
+  london: { zone: 'Europe/London', label: 'London' },
+  dublin: { zone: 'Europe/Dublin', label: 'Dublin' },
+  paris: { zone: 'Europe/Paris', label: 'Paris' },
+  amsterdam: { zone: 'Europe/Amsterdam', label: 'Amsterdam' },
+  berlin: { zone: 'Europe/Berlin', label: 'Berlin' },
+  zurich: { zone: 'Europe/Zurich', label: 'Zurich' },
+  dubai: { zone: 'Asia/Dubai', label: 'Dubai' },
+  mumbai: { zone: 'Asia/Kolkata', label: 'Mumbai' },
+  india: { zone: 'Asia/Kolkata', label: 'India' },
+  bangkok: { zone: 'Asia/Bangkok', label: 'Bangkok' },
+  singapore: { zone: 'Asia/Singapore', label: 'Singapore' },
+  'hong kong': { zone: 'Asia/Hong_Kong', label: 'Hong Kong' },
+  seoul: { zone: 'Asia/Seoul', label: 'Seoul' },
+  tokyo: { zone: 'Asia/Tokyo', label: 'Tokyo' },
+  sydney: { zone: 'Australia/Sydney', label: 'Sydney' },
+  auckland: { zone: 'Pacific/Auckland', label: 'Auckland' },
+}
+
+function encodeUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!)
+  return btoa(binary)
+}
+
+function decodeUtf8Base64(input: string): string | null {
+  try {
+    const normalized = input.replace(/-/g, '+').replace(/_/g, '/')
+    const binary = atob(normalized)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  }
+  catch { return null }
+}
+
+/** World clock queries ("time in tokyo"), date math ("days until 2027-01-01"), and quick codecs/text transforms. */
+export function textAndTimeResults(raw: string, options: InstantOptions = {}): Result[] {
+  const text = raw.trim()
+  if (!text || text.length > 500) return []
+  const now = options.now ?? Date.now
+  const randomInt = options.randomInt ?? cryptoRandomInt
+
+  const world = /^time\s+(?:in\s+)?([a-z][a-z\s]{1,24})$/i.exec(text)
+  if (world) {
+    const key = world[1]!.trim().toLowerCase().replace(/\s+/g, ' ')
+    const place = Object.hasOwn(worldTimeZones, key) ? worldTimeZones[key] : undefined
+    if (place) {
+      const date = new Date(now())
+      const formattedTime = new Intl.DateTimeFormat(undefined, { timeZone: place.zone, hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(date)
+      const formattedDay = new Intl.DateTimeFormat(undefined, { timeZone: place.zone, weekday: 'short', month: 'short', day: 'numeric', timeZoneName: 'short' }).format(date)
+      return [{
+        key: `instant:time:${place.zone}`,
+        title: `${formattedTime} — ${place.label}`,
+        subtitle: `World clock · ${formattedDay} · Copy time`,
+        kind: 'calculator',
+        content: formattedTime,
+      }]
+    }
+  }
+
+  const lower = text.toLocaleLowerCase()
+  if (lower === 'today' || lower === 'date') {
+    const date = new Date(now())
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const iso = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    const readable = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(date)
+    return [{
+      key: `instant:today:${iso}`,
+      title: readable,
+      subtitle: `Today · ${iso} · Copy ISO date`,
+      kind: 'calculator',
+      content: iso,
+    }]
+  }
+
+  const dayDiff = /^days\s+(until|since)\s+(\d{4}-\d{2}-\d{2})$/i.exec(text)
+  if (dayDiff) {
+    const direction = dayDiff[1]!.toLowerCase()
+    const targetMs = Date.parse(`${dayDiff[2]}T00:00:00Z`)
+    if (Number.isFinite(targetMs)) {
+      const current = new Date(now())
+      const todayUtc = Date.UTC(current.getFullYear(), current.getMonth(), current.getDate())
+      const delta = direction === 'until' ? Math.round((targetMs - todayUtc) / 86_400_000) : Math.round((todayUtc - targetMs) / 86_400_000)
+      const absDays = Math.abs(delta)
+      const unit = absDays === 1 ? 'day' : 'days'
+      const summary = delta === 0 ? `Today (${dayDiff[2]})` : direction === 'until'
+        ? (delta > 0 ? `${delta} ${unit} until ${dayDiff[2]}` : `${absDays} ${unit} since ${dayDiff[2]}`)
+        : (delta >= 0 ? `${delta} ${unit} since ${dayDiff[2]}` : `${absDays} ${unit} until ${dayDiff[2]}`)
+      return [{
+        key: `instant:days:${direction}:${dayDiff[2]}`,
+        title: summary,
+        subtitle: 'Date calculation · Copy number of days',
+        kind: 'calculator',
+        content: String(absDays),
+      }]
+    }
+  }
+
+  const rand = /^(?:rand|random)(?:\s+(\d{1,9})(?:\s+(\d{1,9}))?)?$/i.exec(text)
+  if (rand) {
+    const first = rand[1] ? Number(rand[1]) : 100
+    const second = rand[2] ? Number(rand[2]) : null
+    const min = second === null ? 1 : Math.min(first, second)
+    const max = second === null ? Math.max(1, first) : Math.max(first, second)
+    const picked = String(randomInt(min, max))
+    return [{
+      key: `instant:rand:${min}:${max}`,
+      title: picked,
+      subtitle: `Random integer (${min}–${max}) · Copy result`,
+      kind: 'calculator',
+      content: picked,
+    }]
+  }
+
+  const codec = /^(base64|b64|b64decode|unbase64|urlencode|urldecode|slug|len|count|upper|lower)\s+([\s\S]+)$/i.exec(text)
+  if (codec) {
+    const op = codec[1]!.toLowerCase()
+    const payload = codec[2]!
+    if (op === 'base64' || op === 'b64') {
+      const encoded = encodeUtf8Base64(payload)
+      return [{ key: 'instant:b64', title: encoded, subtitle: 'Base64 encode · Copy result', kind: 'calculator', content: encoded }]
+    }
+    if (op === 'b64decode' || op === 'unbase64') {
+      const decoded = decodeUtf8Base64(payload.trim())
+      if (decoded !== null) return [{ key: 'instant:b64d', title: decoded, subtitle: 'Base64 decode · Copy result', kind: 'calculator', content: decoded }]
+    }
+    if (op === 'urlencode') {
+      const encoded = encodeURIComponent(payload)
+      return [{ key: 'instant:urle', title: encoded, subtitle: 'URL encode · Copy result', kind: 'calculator', content: encoded }]
+    }
+    if (op === 'urldecode') {
+      try {
+        const decoded = decodeURIComponent(payload)
+        return [{ key: 'instant:urld', title: decoded, subtitle: 'URL decode · Copy result', kind: 'calculator', content: decoded }]
+      }
+      catch { return [] }
+    }
+    if (op === 'slug') {
+      const slug = payload.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+      if (slug) return [{ key: 'instant:slug', title: slug, subtitle: 'URL slug · Copy result', kind: 'calculator', content: slug }]
+    }
+    if (op === 'len' || op === 'count') {
+      const chars = Array.from(payload).length
+      const words = payload.trim() ? payload.trim().split(/\s+/).length : 0
+      const bytes = new TextEncoder().encode(payload).length
+      return [{
+        key: 'instant:len',
+        title: `${chars} ${chars === 1 ? 'character' : 'characters'} · ${words} ${words === 1 ? 'word' : 'words'}`,
+        subtitle: `Text count · ${bytes} UTF-8 bytes · Copy character count`,
+        kind: 'calculator',
+        content: String(chars),
+      }]
+    }
+    if (op === 'upper') {
+      const out = payload.toUpperCase()
+      return [{ key: 'instant:upper', title: out, subtitle: 'UPPERCASE · Copy result', kind: 'calculator', content: out }]
+    }
+    if (op === 'lower') {
+      const out = payload.toLowerCase()
+      return [{ key: 'instant:lower', title: out, subtitle: 'lowercase · Copy result', kind: 'calculator', content: out }]
+    }
+  }
+  return []
+}
+
+/** Instant answers evaluated locally on every query before web fallback: colors, bases, timestamps, UUIDs, world clock, codecs, URLs, and paths. */
 export function instantResults(query: string, options: InstantOptions = {}): Result[] {
   const colors = colorResults(query)
   if (colors.length) return colors
@@ -250,6 +454,8 @@ export function instantResults(query: string, options: InstantOptions = {}): Res
   if (base) return [base]
   const util = utilityResults(query, options)
   if (util.length) return util
+  const textTime = textAndTimeResults(query, options)
+  if (textTime.length) return textTime
   const url = directUrlResult(query)
   if (url) return [url]
   const path = directPathResult(query, options.home)
