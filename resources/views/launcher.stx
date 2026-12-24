@@ -18,13 +18,13 @@ import { scoutMark } from '../functions/scout-brand'
 import { suggestedResults } from '../functions/suggestions'
 import { iconPrefetchPaths, createIconPrefetcher, decodeApplicationIcon } from '../functions/application-icons'
 import { calculate } from '../functions/calculator'
-import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, previewWithQuickLook, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder, chooseDestinationFolder, grantSearchFolder, revokeSearchFolder } from '../functions/native'
+import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, restoreClipboardMedia, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, previewWithQuickLook, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder, chooseDestinationFolder, grantSearchFolder, revokeSearchFolder } from '../functions/native'
 import { bookmarkBrowsers, bookmarkResults } from '../functions/bookmarks'
 import { selectionActions } from '../functions/selection'
 import type { Selection } from '../functions/selection'
 import { initializeLogin, setLoginEnabled, shouldOfferLogin } from '../functions/startup'
 import { createClipboardQueue } from '../functions/clipboard-queue'
-import { clipboardColor, clipboardDecision, clipboardDisplayTitle, clipboardFormatJson, clipboardListSubtitle, clipboardPollBackoffMs, clipboardResult, clipboardResults, clipboardSelection, clipboardSummary, clipboardTime, clipboardUrl, clipboardWithSources, clipboardSources, clipboardSourceName, clipboardSnippetTitle, friendlyErrorMessage, isTransientBridgeError, maxClipboardPollFailures } from '../functions/clipboard'
+import { clipboardColor, clipboardDecision, clipboardDisplayTitle, clipboardEntrySummary, clipboardFormatJson, clipboardListSubtitle, clipboardPollBackoffMs, clipboardResult, clipboardResults, clipboardSelection, clipboardSummary, clipboardTime, clipboardUrl, clipboardWithSources, clipboardSources, clipboardSourceName, clipboardSnippetTitle, friendlyErrorMessage, isTransientBridgeError, maxClipboardPollFailures } from '../functions/clipboard'
 import { pairingDigits, plural } from '../functions/format'
 import { actionLabelFor, composeResults, fileResults, fileTabMinimum, inlineFileMinimum, isRankable, nextCategory, secondaryActions } from '../functions/launcher-results'
 import { dictionaryResults, parseDictionaryQuery } from '../functions/dictionary'
@@ -1043,11 +1043,23 @@ async function pollClipboard() {
     historyPollFailures = 0
     historyPollNextAt = 0
     const decision = clipboardDecision(snapshot.text)
+    let mediaStatus = ''
     // The first read establishes the starting point, rather than backfilling the current pasteboard.
-    if (cursor !== -1 && !snapshot.blocked && decision === 'save') await saveHistoryText(snapshot.text, snapshot.sourceBundleId, token)
+    if (cursor !== -1 && !snapshot.blocked) {
+      if (decision === 'save') await saveHistoryText(snapshot.text, snapshot.sourceBundleId, token)
+      else if (decision === 'empty' && snapshot.changeCount !== cursor) {
+        const media = await api('clipboard-media/capture', 'POST', { sourceApp: snapshot.sourceBundleId || '' }).catch(() => null)
+        if (media?.captured && historyQueue.current(token) && historyEnabled()) {
+          track('clipboard_saved', { kind: 'clipboard' })
+          await reloadHistory()
+        }
+        else if (media?.blocked) mediaStatus = 'Protected clipboard content skipped'
+        else if (media?.tooLarge) mediaStatus = 'Image over 5 MB skipped'
+      }
+    }
     if (!historyQueue.current(token) || !historyEnabled()) return
     historyCursor = snapshot.changeCount
-    historyStatus.set(snapshot.blocked ? 'Protected clipboard content skipped' : decision === 'too-large' ? 'Text over 20,000 characters skipped' : 'Recording new text locally')
+    historyStatus.set(snapshot.blocked ? 'Protected clipboard content skipped' : mediaStatus || (decision === 'too-large' ? 'Text over 20,000 characters skipped' : 'Recording text, images and files locally'))
   }
   catch (reason) {
     if (!historyQueue.current(token)) return
@@ -1975,7 +1987,7 @@ function newCommand() {
 }
 function saveAsSnippet() {
   const item = active()
-  if (item?.kind !== 'clipboard' || saving() || historyClearing()) return
+  if (item?.kind !== 'clipboard' || item.clipboardType === 'image' || saving() || historyClearing()) return
   newCommand()
   batch(() => { clipboardSnippet.set(true); kind.set('snippet'); title.set(clipboardSnippetTitle(item.content)); content.set(item.content) })
 }
@@ -1986,7 +1998,10 @@ async function copyAndKeepBrowsing() {
   historyActionStatus.set('')
   saving.set(true)
   try {
-    await recordSuccessfulOperation(() => clipboard.writeText(item.content), duration => track('command_executed', item, duration))
+    const restore = (item.clipboardType === 'image' || item.clipboardType === 'file') && item.id
+      ? () => restoreClipboardMedia(item.id!)
+      : () => clipboard.writeText(item.content)
+    await recordSuccessfulOperation(restore, duration => track('command_executed', item, duration))
     historyActionStatus.set('Copied. Keep browsing.')
     const saved = await api('ranking', 'POST', { key: item.key, action: 'launch' })
     records.set({ ...records(), [item.key]: { ...saved, lastUsed: saved.lastUsed ?? saved.last_used } })
@@ -2059,8 +2074,16 @@ async function saveClipboard() {
   historySaving.set(true)
   const token = historyQueue.token()
   try {
-    const text = await captureClipboard()
-    await saveHistoryText(text, '', token)
+    const text = await captureClipboard().catch(() => '')
+    if (text) {
+      await saveHistoryText(text, '', token)
+    }
+    else {
+      const media = await api('clipboard-media/capture', 'POST', { sourceApp: '' })
+      if (!media?.captured) throw new Error(media?.tooLarge ? 'Clipboard image exceeds the 5 MB limit.' : 'There is no text, image, or file on the clipboard, or macOS has denied access.')
+      track('clipboard_saved', { kind: 'clipboard' })
+      await reloadHistory()
+    }
     if (historyQueue.current(token)) { chooseCategory('clipboard'); resetResultPosition() }
   }
   catch (reason) { fail(reason) }
@@ -2418,7 +2441,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
           <span :if="item.kind === 'quicklink'" class="i-f7-link"></span>
           <span :if="item.kind === 'bookmark'" class="i-f7-bookmark"></span>
           <span :if="item.kind === 'snippet'" class="i-f7-text-alignleft"></span>
-          <span :if="item.kind === 'clipboard' && !item.icon" class="i-f7-doc-on-clipboard"></span>
+          <span :if="item.kind === 'clipboard' && !item.icon" :class="item.clipboardType === 'file' ? 'i-f7-doc' : 'i-f7-doc-on-clipboard'"></span>
           <span :if="item.color" class="color-swatch" :style="'background:' + item.color"></span>
           <span :if="item.kind === 'calculator' && !item.color" class="i-f7-number"></span>
           <span :if="item.kind === 'github'" class="i-f7-chevron-left-slash-chevron-right"></span>
@@ -2450,14 +2473,18 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <div aria-hidden="true" :style="'height:' + viewport().bottom + 'px;flex-shrink:0'"></div>
     </div>
     <aside :if="category() === 'clipboard' && active()" class="clipboard-preview" aria-label="Clipboard preview">
-      <div class="clipboard-preview-heading"><span class="clipboard-preview-title"><strong>Preview</strong><span :if="clipboardColor(active().content)" class="clipboard-color-dot" :style="'background:' + clipboardColor(active().content)" aria-hidden="true"></span></span><span>{{ clipboardSummary(active().content) }}</span></div>
+      <div class="clipboard-preview-heading"><span class="clipboard-preview-title"><strong>Preview</strong><span :if="active().clipboardType !== 'image' && clipboardColor(active().content)" class="clipboard-color-dot" :style="'background:' + clipboardColor(active().content)" aria-hidden="true"></span></span><span>{{ clipboardEntrySummary(active()) }}</span></div>
       <p class="clipboard-preview-time">{{ clipboardTime(active().capturedAt) }}</p>
-      <pre aria-label="Selected clipboard text">{{ active().content }}</pre>
+      <div :if="active().clipboardType === 'image' && active().mediaUrl" class="clipboard-image-wrap">
+        <img :src="active().mediaUrl" :alt="active().title" class="clipboard-image-preview">
+      </div>
+      <pre :if="active().clipboardType !== 'image'" aria-label="Selected clipboard text">{{ active().content }}</pre>
       <div class="clipboard-preview-actions">
         <button type="button" class="text-action" @click="copyAndKeepBrowsing()" :disabled="saving() || historyClearing()" aria-label="Copy and keep browsing" title="Copy and keep browsing (Command Return)">Copy <kbd>⌘ ↵</kbd></button>
-        <button type="button" class="text-action" @click="saveAsSnippet()" :disabled="saving() || historyClearing()" aria-label="Save as snippet" title="Save as snippet (Command S)">Save as snippet <kbd>⌘ S</kbd></button>
-        <button :if="clipboardUrl(active().content)" type="button" class="text-action" @click="openLink(clipboardUrl(active().content), 'clipboard')" :disabled="saving() || historyClearing()">Open URL ↗</button>
-        <button :if="clipboardFormatJson(active().content)" type="button" class="text-action" @click="copyFormattedClipboardJson()" :disabled="saving() || historyClearing()">Format JSON</button>
+        <button :if="active().clipboardType !== 'image'" type="button" class="text-action" @click="saveAsSnippet()" :disabled="saving() || historyClearing()" aria-label="Save as snippet" title="Save as snippet (Command S)">Save as snippet <kbd>⌘ S</kbd></button>
+        <button :if="active().clipboardType === 'file' && active().detail" type="button" class="text-action" @click="revealInFinder(active().detail)" :disabled="saving() || historyClearing()">Reveal in Finder</button>
+        <button :if="active().clipboardType !== 'image' && clipboardUrl(active().content)" type="button" class="text-action" @click="openLink(clipboardUrl(active().content), 'clipboard')" :disabled="saving() || historyClearing()">Open URL ↗</button>
+        <button :if="active().clipboardType !== 'image' && clipboardFormatJson(active().content)" type="button" class="text-action" @click="copyFormattedClipboardJson()" :disabled="saving() || historyClearing()">Format JSON</button>
       </div>
       <p :if="historyActionStatus()" class="clipboard-action-status" role="status" aria-live="polite">{{ historyActionStatus() }}</p>
     </aside>
@@ -3204,6 +3231,8 @@ header input:focus-visible { outline: none; }
 .clipboard-preview-actions button { display: inline-flex; gap: 5px; align-items: center; }
 .clipboard-action-status { margin: 6px 0 0; color: var(--muted); font-size: 10px; }
 .clipboard-preview pre { flex: 1; min-height: 0; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.6 ui-monospace, monospace; }
+.clipboard-image-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 8px; background: color-mix(in srgb, var(--surface) 40%, transparent); }
+.clipboard-image-preview { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
 .history-tools > span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .history-tools button { flex: none; }
 @media (max-width: 560px) {

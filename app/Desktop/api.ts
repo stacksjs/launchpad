@@ -8,6 +8,7 @@ import LaunchRecord from '../Models/LaunchRecord'
 import { models } from './models'
 import { pantryApi } from './pantry'
 import { clearClipboardHistory, pruneClipboardHistory } from './history'
+import { createClipboardMediaApi, gcClipboardMedia } from './clipboard-media'
 import { createActivityApi, startActivityRuntime } from './activity'
 import { createApplicationLaunchApi, installedApplications } from './applications'
 import { createRatesApi } from './rates'
@@ -53,22 +54,23 @@ function openDatabase(path: string): { db: Database, setAside: string } {
 }
 
 // Craft/stx owns the authenticated loopback session and backend process.
-function openApplicationDatabase(): { db: Database, setAside: string } {
+function openApplicationDatabase(): { db: Database, setAside: string, dataDir: string } {
   const standard = applicationDataDirectory('Launchpad')
   const preferred = applicationDataDirectory('Launchpad', { bundleIdentifier: 'com.stacksjs.launchpad' })
   try {
-    return openDatabase(join(preferred, 'launchpad.sqlite'))
+    return { ...openDatabase(join(preferred, 'launchpad.sqlite')), dataDir: preferred }
   }
   catch (reason) {
     // A pre-existing App Store container may be inaccessible to a Developer ID build.
     // Keep using the previous database wherever this copy of Scout can open it.
     if (!isPermissionDeniedError(reason) || preferred === standard || process.env.APP_SANDBOX_CONTAINER_ID)
       throw reason
-    return openDatabase(join(standard, 'launchpad.sqlite'))
+    return { ...openDatabase(join(standard, 'launchpad.sqlite')), dataDir: standard }
   }
 }
 
-const { db: applicationDatabase, setAside: databaseSetAside } = openApplicationDatabase()
+const { db: applicationDatabase, setAside: databaseSetAside, dataDir: applicationDataDir } = openApplicationDatabase()
+const clipboardMediaDir = join(applicationDataDir, 'clipboard-media')
 if (databaseSetAside) console.warn(recoveryNotice(databaseSetAside))
 const modelApi = createNativeModelApi({ models, authorize: () => true })
 const updates = createNativeUpdateApi({ repository: 'stacksjs/launchpad', currentVersion: pkg.version })
@@ -96,6 +98,10 @@ const folderWarmupTimer = setTimeout(() => { void folderIndexer.reindex().catch(
 folderWarmupTimer.unref()
 const dictionaryApi = createDictionaryApi()
 const yearReviewImageApi = createYearReviewImageApi()
+const clipboardMediaApi = createClipboardMediaApi({
+  mediaDir: clipboardMediaDir,
+  prune: () => pruneClipboardHistory(undefined, Date.now(), clipboardMediaDir),
+})
 const passwordsApi = createPasswordsApi()
 const transferApi = createTransferApi({ version: pkg.version })
 let shuttingDown = false
@@ -138,13 +144,15 @@ export default async function handle(request: Request): Promise<Response | null>
   const applicationLaunch = await applicationLaunchApi(request)
   if (applicationLaunch) return applicationLaunch
   if (pathname === '/api/clipboard-history' && request.method === 'DELETE') {
-    await clearClipboardHistory()
+    await clearClipboardHistory(clipboardMediaDir)
     return new Response(null, { status: 204 })
   }
   if (pathname === '/api/clipboard-entries' && request.method === 'GET') {
     const page = url.searchParams.get('page')
-    if (!page || page === '1') await pruneClipboardHistory()
+    if (!page || page === '1') await pruneClipboardHistory(undefined, Date.now(), clipboardMediaDir)
   }
+  const clipboardMedia = await clipboardMediaApi(request)
+  if (clipboardMedia) return clipboardMedia
   const rates = await ratesApi(request)
   if (rates) return rates
   const searchFolders = await searchFoldersApi(request)
@@ -167,8 +175,11 @@ export default async function handle(request: Request): Promise<Response | null>
   if (activity) return activity
   const response = await modelApi(request)
   if (pathname.startsWith('/api/search-folders') && ['POST', 'PATCH', 'DELETE'].includes(request.method) && response?.ok) void folderIndexer.reindex().catch(() => {})
-  if (pathname === '/api/clipboard-entries' && request.method === 'POST' && response?.ok) await pruneClipboardHistory()
+  if (pathname === '/api/clipboard-entries' && request.method === 'POST' && response?.ok) await pruneClipboardHistory(undefined, Date.now(), clipboardMediaDir)
   const deletedClipboard = request.method === 'DELETE' && response?.ok ? /^\/api\/clipboard-entries\/(\d+)$/.exec(pathname) : null
-  if (deletedClipboard) await LaunchRecord.where('key', `clipboard:${deletedClipboard[1]}`).delete()
+  if (deletedClipboard) {
+    await LaunchRecord.where('key', `clipboard:${deletedClipboard[1]}`).delete()
+    await gcClipboardMedia(clipboardMediaDir).catch(() => {})
+  }
   return response
 }

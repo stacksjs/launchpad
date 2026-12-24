@@ -9,6 +9,8 @@ interface ExecutionPorts {
   openApplication: (path: string) => Promise<void>
   openLink: (url: string) => Promise<void>
   copyText: (text: string) => Promise<void>
+  /** Restore a rich clipboard entry (image or file URLs) as its original native pasteboard type. */
+  restoreClipboardEntry?: (id: number) => Promise<void>
   dismiss: () => Promise<void>
   /** Yield briefly after hiding so macOS finishes removing the panel before launching an app. */
   afterDismiss?: () => Promise<void> | void
@@ -89,6 +91,9 @@ export function createExecutor(ports: ExecutionPorts) {
         else if (result.kind === 'snippet') {
           pasted = ports.expandText ? await ports.expandText(result.content) : result.content
           await ports.copyText(pasted)
+        }
+        else if (result.kind === 'clipboard' && (result.clipboardType === 'image' || result.clipboardType === 'file') && result.id && ports.restoreClipboardEntry) {
+          await ports.restoreClipboardEntry(result.id)
         }
         else await ports.copyText(result.content)
         accepted = true

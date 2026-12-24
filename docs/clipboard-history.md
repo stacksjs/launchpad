@@ -1,9 +1,19 @@
 # Clipboard history
 
 History is local to this Mac. Automatic recording uses Craft's protected
-pasteboard snapshot API. Protected, transient, empty and oversized text is
-skipped. The maximum saved text length is 20,000 UTF-16 units, matching the native
-model validation. Unmarked sensitive text can still be captured.
+pasteboard snapshot API alongside native image and file-path capture. Protected,
+transient, empty and oversized items are skipped. The maximum saved text length
+is 20,000 UTF-16 units, matching the native model validation, and images are
+stored content-addressed on disk under Application Support (`clipboard-media/`)
+capped at 5 MB per entry. Unmarked sensitive text can still be captured.
+
+Image entries render thumbnails in the list and preview pane; file entries show
+a file icon and path. Pressing Return (or Command Return) restores the original
+native pasteboard type (PNG bytes for images, `NSURL` file references for files,
+plain text for text) rather than a text rendering. Text, images and files share
+the same 200-entry cap and 1/7/30-day retention window, and orphaned image files
+are garbage-collected automatically when entries expire, are deleted, or history
+is cleared.
 
 ## Recording boundaries
 

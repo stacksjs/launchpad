@@ -250,8 +250,22 @@ export async function pasteIntoFrontmost(): Promise<void> {
  */
 const openSettings = (url: string) => shell.openExternal(url)
 
+/** Restore an image or file clipboard entry onto the macOS pasteboard as its original type. */
+export async function restoreClipboardMedia(id: number, fetcher: typeof fetch = fetch): Promise<void> {
+  const response = await fetcher('/api/clipboard-media/restore', {
+    method: 'POST',
+    cache: 'no-store',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id }),
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => null) as { error?: string } | null
+    throw new Error(data?.error || 'Could not restore clipboard item.')
+  }
+}
+
 export const execute = createExecutor({
-  openApplication: path => launchApplication(path), openLink: url => shell.openExternal(url), copyText: text => clipboard.writeText(text), dismiss: () => nativeWindow.hide(),
+  openApplication: path => launchApplication(path), openLink: url => shell.openExternal(url), copyText: text => clipboard.writeText(text), restoreClipboardEntry: id => restoreClipboardMedia(id), dismiss: () => nativeWindow.hide(),
   afterDismiss: () => new Promise<void>(resolve => setTimeout(resolve, 0)),
   restore: async () => {
     if (behavior.paletteVisible) return

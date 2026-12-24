@@ -61,11 +61,95 @@ export function clipboardCapturedAt(row: { capturedAt?: unknown, captured_at?: u
   return validTime(row.capturedAt ?? row.captured_at) || validTime(row.createdAt ?? row.created_at)
 }
 
+/** Human-readable byte size for clipboard image and file previews. */
+export function formatClipboardBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 /** Retain copy time, including rows created before capturedAt was populated. Never use launch recency. */
-export function clipboardResult(row: { id: number, content: string, capturedAt?: unknown, captured_at?: unknown, createdAt?: unknown, created_at?: unknown, sourceApp?: string, source_app?: string }): Result {
+export function clipboardResult(row: {
+  id: number
+  content: string
+  capturedAt?: unknown
+  captured_at?: unknown
+  createdAt?: unknown
+  created_at?: unknown
+  sourceApp?: string
+  source_app?: string
+  entryType?: string
+  entry_type?: string
+  mediaPath?: string
+  media_path?: string
+  byteSize?: number
+  byte_size?: number
+  width?: number
+  height?: number
+}): Result {
   const source = row.sourceApp || row.source_app || ''
   const capturedAt = clipboardCapturedAt(row)
-  return { key: `clipboard:${row.id}`, id: row.id, title: clipboardTitle(row.content), subtitle: source ? `Clipboard · ${clipboardSourceName(source)}` : 'Saved clipboard text', kind: 'clipboard', content: row.content, capturedAt, sourceApp: source }
+  const rawType = row.entryType || row.entry_type || 'text'
+  const clipboardType: 'text' | 'image' | 'file' = rawType === 'image' || rawType === 'file' ? rawType : 'text'
+  const mediaPath = row.mediaPath || row.media_path || ''
+  const byteSize = Math.max(0, Number(row.byteSize ?? row.byte_size ?? 0) || 0)
+  const width = Math.max(0, Number(row.width ?? 0) || 0)
+  const height = Math.max(0, Number(row.height ?? 0) || 0)
+
+  if (clipboardType === 'image') {
+    const mediaUrl = mediaPath ? `/api/clipboard-media/${encodeURIComponent(mediaPath)}` : ''
+    const dims = width > 0 && height > 0 ? `${width}×${height}` : 'PNG'
+    const size = byteSize > 0 ? ` · ${formatClipboardBytes(byteSize)}` : ''
+    return {
+      key: `clipboard:${row.id}`,
+      id: row.id,
+      title: `Image · ${dims}`,
+      subtitle: source ? `Image · ${clipboardSourceName(source)}${size}` : `Image${size}`,
+      kind: 'clipboard',
+      content: row.content,
+      capturedAt,
+      sourceApp: source,
+      clipboardType: 'image',
+      icon: mediaUrl,
+      mediaUrl,
+      byteSize,
+      width,
+      height,
+    }
+  }
+
+  if (clipboardType === 'file') {
+    const paths = row.content.split('\n').map(line => line.trim()).filter(Boolean)
+    const first = paths[0] || row.content
+    const name = first.split('/').pop() || first
+    const title = paths.length > 1 ? `${name} + ${paths.length - 1} more` : name
+    return {
+      key: `clipboard:${row.id}`,
+      id: row.id,
+      title: clipboardTitle(title),
+      subtitle: first,
+      kind: 'clipboard',
+      content: row.content,
+      detail: first,
+      capturedAt,
+      sourceApp: source,
+      clipboardType: 'file',
+      byteSize,
+    }
+  }
+
+  return {
+    key: `clipboard:${row.id}`,
+    id: row.id,
+    title: clipboardTitle(row.content),
+    subtitle: source ? `Clipboard · ${clipboardSourceName(source)}` : 'Saved clipboard text',
+    kind: 'clipboard',
+    content: row.content,
+    capturedAt,
+    sourceApp: source,
+    clipboardType: 'text',
+  }
 }
 
 const numericCollator = new Intl.Collator(undefined, { numeric: true })
@@ -176,18 +260,38 @@ export function clipboardWithSources(items: readonly Result[], now = Date.now())
     const hasSource = Boolean(item.sourceApp)
     const app = hasSource ? apps.get(item.sourceApp) : undefined
     const sourceAppName = app?.title || clipboardSourceName(item.sourceApp || '')
-    const subtitle = hasSource
-      ? `Clipboard · ${sourceAppName}`
-      : validTime(item.capturedAt)
-        ? `Clipboard · ${clipboardTime(item.capturedAt, now)}`
-        : 'Clipboard'
+    const subtitle = item.clipboardType === 'image' || item.clipboardType === 'file'
+      ? item.subtitle
+      : hasSource
+        ? `Clipboard · ${sourceAppName}`
+        : validTime(item.capturedAt)
+          ? `Clipboard · ${clipboardTime(item.capturedAt, now)}`
+          : 'Clipboard'
     return { ...item, sourceAppName, sourceAppPath: app?.content || '', subtitle }
   })
 }
 
+export function clipboardEntrySummary(item: Pick<Result, 'content' | 'clipboardType' | 'width' | 'height' | 'byteSize'>): string {
+  if (item.clipboardType === 'image') {
+    const parts: string[] = []
+    if (item.width && item.height) parts.push(`${item.width}×${item.height}`)
+    if (item.byteSize) parts.push(formatClipboardBytes(item.byteSize))
+    parts.push('PNG')
+    return parts.join(' · ')
+  }
+  if (item.clipboardType === 'file') {
+    const paths = item.content.split('\n').map(line => line.trim()).filter(Boolean)
+    const countLabel = `${paths.length} ${paths.length === 1 ? 'file' : 'files'}`
+    return item.byteSize ? `${countLabel} · ${formatClipboardBytes(item.byteSize)}` : countLabel
+  }
+  return clipboardSummary(item.content)
+}
+
 /** Row subtitle inside Clipboard History: omits "Unknown source" noise in favor of clean content size metadata. */
-export function clipboardListSubtitle(item: Pick<Result, 'capturedAt' | 'sourceApp' | 'sourceAppName' | 'content'>, now = Date.now()): string {
+export function clipboardListSubtitle(item: Pick<Result, 'capturedAt' | 'sourceApp' | 'sourceAppName' | 'content' | 'clipboardType' | 'width' | 'height' | 'byteSize'>, now = Date.now()): string {
   const time = clipboardTime(item.capturedAt, now)
+  if (item.clipboardType === 'image') return `${time} · ${clipboardEntrySummary(item)}`
+  if (item.clipboardType === 'file') return `${time} · ${item.content.split('\n')[0] || clipboardEntrySummary(item)}`
   if (item.sourceApp) return `${time} · ${item.sourceAppName || clipboardSourceName(item.sourceApp)}`
   return `${time} · ${clipboardSummary(item.content)}`
 }

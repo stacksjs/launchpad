@@ -29,6 +29,15 @@ export interface Result {
   directory?: boolean
   /** Hex color shown as a live swatch inside the row icon tile for color utility results. */
   color?: string
+  /** Clipboard entry payload kind (`text`, `image`, or `file`). */
+  clipboardType?: 'text' | 'image' | 'file'
+  /** Local image preview URL for image clipboard entries. */
+  mediaUrl?: string
+  /** Media/file byte size for rich clipboard entries. */
+  byteSize?: number
+  /** Image pixel dimensions for image clipboard entries. */
+  width?: number
+  height?: number
 }
 
 const titleCollator = new Intl.Collator()
