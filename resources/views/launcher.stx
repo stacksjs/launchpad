@@ -1347,6 +1347,20 @@ async function alternateAction() {
     catch (reason) { fail(reason) }
   }
 }
+async function revealCurrentFolder() {
+  const path = browsePath()
+  if (!path) return
+  try { await revealInFinder(path); await dismissLauncher() }
+  catch (reason) { fail(reason) }
+}
+async function copySnippetOnly() {
+  const item = active()
+  if (!item || item.kind !== 'snippet') return
+  const wasPaste = behavior.paste
+  behavior.paste = false
+  try { await run(item) }
+  finally { behavior.paste = wasPaste }
+}
 async function revealActive() {
   const item = active()
   if (!item || item.kind !== 'file') return
@@ -1980,6 +1994,7 @@ function key(event) {
       else if (bottom > element.scrollTop + element.clientHeight) setResultScroll(bottom - element.clientHeight)
     }
   }
+  if (event.key === 'Enter' && event.shiftKey && active()?.kind === 'snippet') { event.preventDefault(); void copySnippetOnly(); return }
   if (event.key === 'Enter') { event.preventDefault(); void run() }
 }
 
@@ -2129,7 +2144,8 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     <div :if="category() === 'file' && browsePath()" class="flex gap-2 items-center px-5 browse-bar github-tools">
     <button type="button" class="text-action" @click="leaveFolder()" aria-label="Enclosing folder">↑ Up</button>
       <span class="browse-path help">{{ breadcrumb(browsePath(), homePath()) }}</span>
-    <button type="button" class="ml-auto text-action" @click="stopBrowsing()">Search instead</button>
+    <button type="button" class="ml-auto text-action" @click="revealCurrentFolder()">Open in Finder</button>
+    <button type="button" class="text-action" @click="stopBrowsing()">Search instead</button>
   </div>
   <div :if="category() === 'github'" class="flex gap-2 items-center px-5 github-tools">
     <select x-model="githubView" aria-label="GitHub view"><option value="repositories">Repositories</option><option value="issues">Issues</option><option value="pulls">Pull requests</option><option value="assigned">Assigned to me</option><option value="reviews">Review requests</option><option value="notifications">Notifications</option></select>
@@ -2221,10 +2237,10 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
   <p :if="category() === 'github'" class="px-5 github-status" role="status">{{ githubLoading() ? 'Searching GitHub...' : githubStatus() }}</p>
   <p :if="category() === 'pantry'" class="px-5 github-status" role="status">{{ pantryStatus() }}</p>
 
-  <div :if="toast()" class="palette-toast" role="status" aria-live="polite">{{ toast() }}</div>
+  <div :if="toast()" class="palette-toast" :class="{ 'palette-toast-lifted': ['clipboard', 'github', 'pantry'].includes(category()) }" role="status" aria-live="polite">{{ toast() }}</div>
   <footer class="flex gap-2 items-center px-5">
     <span class="wordmark"><img :src="scoutMark" width="16" height="16" alt="">Scout</span><button :if="updateState().phase === 'ready'" type="button" class="text-action" @click="chooseSettings('updates'); openSettings()">Update ready</button>
-    <span class="footer-status">{{ saving() ? 'Saving...' : gridMode() && active() ? active().title : category() === 'clipboard' ? '↑↓ Review · ⌘↵ Copy here' : category() === 'github' ? githubViewer() ? '@' + githubViewer().login : 'Public search' : status() }}</span>
+    <span class="footer-status">{{ saving() ? 'Saving...' : gridMode() && active() ? active().title + (active().alias ? ' · :' + active().alias.replace(/\s+/g, '_') + ':' : '') : category() === 'clipboard' ? '↑↓ Review · ⌘↵ Copy here' : category() === 'github' ? githubViewer() ? '@' + githubViewer().login : 'Public search' : status() }}</span>
     <div class="footer-actions">
       <button :if="active()?.kind === 'application'" type="button" class="footer-action" @click="editCommand()" aria-label="Edit application search aliases">Aliases <kbd>⌘ E</kbd></button>
       <button :if="active()?.id && ['quicklink', 'snippet'].includes(active()?.kind)" type="button" class="footer-action" @click="editCommand()">Edit <kbd>⌘ E</kbd></button>
@@ -2613,6 +2629,7 @@ nav { height: 40px; border-bottom: 1px solid color-mix(in srgb, var(--line) 58%,
 .quick-key { min-width: 30px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .2px; color: var(--muted); }
 .result.selected .quick-key { color: var(--ink); border-color: var(--selected-border); }
 .palette-toast { position: absolute; left: 50%; bottom: 54px; transform: translateX(-50%); z-index: 15; pointer-events: none; padding: 5px 12px; border-radius: 999px; background: var(--accent); color: var(--surface); font-size: 11px; font-weight: 600; box-shadow: 0 6px 20px -6px #00000066; }
+.palette-toast-lifted { bottom: 88px; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 4px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (prefers-reduced-motion: no-preference) { .palette-toast { animation: toast-in 120ms ease-out; } }
 footer { height: 44px; flex-shrink: 0; border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent); background: color-mix(in srgb, var(--footer) 76%, transparent); box-shadow: var(--glass-card-rim); }
@@ -2631,7 +2648,7 @@ kbd { font: 10px -apple-system, system-ui; font-weight: 500; color: var(--muted)
 .empty { margin: 35px auto; max-width: 340px; text-align: center; font-size: 16px; color: var(--ink); }
 .empty-detail { color: var(--muted); font-size: 12px; line-height: 1.6; }
 .text-action { color: var(--accent); font-size: 11px; font-weight: 500; white-space: nowrap; flex-shrink: 0; }
-.text-action:not(:disabled):hover { text-decoration: underline; }
+.text-action:not(:disabled):hover { opacity: .74; }
 .error { margin: 6px 18px; padding: 8px 11px; background: var(--error-bg); color: var(--error-ink); border: 1px solid color-mix(in srgb, var(--error-ink) 24%, transparent); border-radius: 8px; font-size: 12px; }
 .error-banner { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 .error-text { min-width: 0; line-height: 1.4; }
@@ -2854,8 +2871,8 @@ header input:focus-visible { outline: none; }
 .result-region .results { min-width: 0; }
 .clipboard-preview { display: flex; flex-direction: column; flex: 0 0 42%; min-width: 0; overflow: hidden; margin: 0 12px 10px 0; padding: 12px; border: 1px solid color-mix(in srgb, var(--line) 64%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--field) 64%, transparent); box-shadow: var(--glass-card-rim); color: var(--ink); user-select: text; }
 .clipboard-preview-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; font-size: 11px; }
-.clipboard-preview-heading strong { font-weight: 600; }
-.clipboard-preview-heading span, .clipboard-preview-time { font-size: 10px; color: var(--muted); }
+.clipboard-preview-heading strong { font-weight: 600; color: var(--ink); }
+.clipboard-preview-heading > span:last-child, .clipboard-preview-time { font-size: 10px; color: var(--muted); }
 .clipboard-preview-time { margin: 5px 0 12px; }
 .history-label { gap: 8px; padding-left: 12px; padding-right: 12px; }
 .history-label > span:first-child { flex: 1; min-width: 0; white-space: nowrap; }
@@ -2886,6 +2903,8 @@ header input:focus-visible { outline: none; }
 .package-logo { background: var(--icon-surface); border-radius: 8px; padding: 3px; }
 .package-badge { flex: 0 0 auto; color: var(--muted); font-size: 10px; border: 1px solid var(--line); padding: 3px 7px; border-radius: 5px; }
 .package-heading { display: flex; align-items: center; gap: 14px; }
+.package-heading h2 { margin: 0 0 2px; font-size: 16px; letter-spacing: -.2px; }
+.package-heading .help { margin: 0; }
 .package-heading img, .item-icon img { object-fit: contain; }
 .package-actions { flex-wrap: wrap; gap: 8px; }
 .package-actions > button:first-child { margin-right: auto; }
