@@ -2609,7 +2609,9 @@ header input:focus-visible { outline: none; }
 .settings-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); flex: 1; min-height: 0; }
 .settings-sidebar { display: flex; flex-direction: column; min-height: 0; background: color-mix(in srgb, var(--footer) 38%, transparent); border-right: 1px solid color-mix(in srgb, var(--line) 48%, transparent); padding: 14px 10px 10px; }
 .settings-search { display: flex !important; align-items: center; gap: 5px; padding: 0 8px; margin: 0 0 14px !important; border: 1px solid var(--line); border-radius: 7px; background: var(--field); color: var(--muted); }
-.settings-search input { border: 0; background: transparent; padding: 6px 0; font-size: 12px; }
+.settings-search:has(input:focus-visible) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.settings-search input { border: 0; background: transparent; padding: 6px 0; font-size: 12px; outline: none; }
+.settings-search input:focus-visible { outline: none; }
 .settings-nav { display: flex; flex: 1; flex-direction: column; gap: 3px; height: auto; min-height: 0; overflow-y: auto; border: 0; }
 .settings-item { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 6px 8px; border-radius: 7px; font-size: 12px; flex-shrink: 0; }
 .settings-item:hover { background: var(--selected); }
