@@ -35,7 +35,8 @@ import { createLatest } from '../functions/sources'
 import { builtInTheme, builtInThemes, parseThemeDocument, readStoredTheme, readThemeFont, resolveThemeSelection, serializeTheme, themeFontVariables, themeTokens, themeVariables } from '../functions/theme'
 import { formatShortcut, launcherShortcut, normalizeShortcut, shortcutError, shortcutFromEvent } from '../functions/shortcuts'
 import { largeTypeFontSize, largeTypeText, minLargeTypeSize } from '../functions/large-type'
-import { detailFor } from '../functions/detail'
+import { detailFor, detailOutline, parseInline } from '../functions/detail'
+import { snippetPlaceholders } from '../functions/snippets'
 import { gridColumns, gridScrollTop, gridTarget, gridTileSize, gridWindow, usesGrid } from '../functions/grid'
 import { vaultResults } from '../functions/passwords'
 import { modeById, modeResults } from '../functions/modes'
@@ -1392,6 +1393,35 @@ function showDetail() {
 }
 function hideDetail() { detailPage.set(null); void nextTick(() => search.current?.focus()) }
 const hasDetail = derived(() => Boolean(detailFor(active())))
+const detailHeadings = derived(() => detailPage() ? detailOutline(detailPage().blocks) : [])
+function jumpToDetailHeading(index) {
+  document.getElementById('detail-block-' + index)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+function insertPlaceholder(name) {
+  content.set(content() + '{' + name + '}')
+}
+const quicklinkPreview = derived(() => {
+  const raw = content().trim()
+  if (kind() !== 'quicklink' || !raw) return ''
+  try { return quicklinkUrl(raw, 'scout') }
+  catch { return '' }
+})
+const paletteShortcutReference = [
+  ['Quick run visible rows 1–9', '⌘ 1–9'],
+  ['Enter mode, folder, or quicklink', '⇥'],
+  ['Quick copy without closing', '⌘ C'],
+  ['Favorite or unfavorite result', '⌘ D'],
+  ['Edit command or app aliases', '⌘ E'],
+  ['Full text detail view', '⌘ Y'],
+  ['Large type display', '⌘ L'],
+  ['Clipboard History', '⇧⌘ V'],
+  ['Save clipboard entry as snippet', '⌘ S'],
+  ['Search GitHub', '⌘ G'],
+  ['New command', '⌘ N'],
+  ['Delete saved item', '⇧⌘ ⌫'],
+  ['Switch modes', '⌘ [ / ⌘ ]'],
+  ['Open Settings', '⌘ ,'],
+]
 const currentMode = derived(() => modeById(category()))
 const savedCommands = () => items().filter(item => ['quicklink', 'snippet'].includes(item.kind))
 /**
@@ -1687,6 +1717,7 @@ function key(event) {
   if (event.metaKey && event.key.toLowerCase() === 'l') { event.preventDefault(); showLargeType(); return }
   if (event.metaKey && event.key.toLowerCase() === 'y') { event.preventDefault(); showDetail(); return }
   if (event.metaKey && event.key.toLowerCase() === 'g') { event.preventDefault(); chooseCategory('github'); return }
+  if (event.metaKey && event.key.toLowerCase() === 's' && category() === 'clipboard') { event.preventDefault(); saveAsSnippet(); return }
   if (event.metaKey && event.shiftKey && event.key.toLowerCase() === 'v') { event.preventDefault(); chooseCategory('clipboard'); return }
   if (event.metaKey && event.key.toLowerCase() === 'n') { event.preventDefault(); newCommand(); return }
   if (event.metaKey && (event.key === ']' || event.key === '[')) { event.preventDefault(); cycleCategory(event.key === ']' ? 1 : -1); return }
@@ -1833,15 +1864,18 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         </div>
         <button type="button" class="detail-copy secondary-button" @click="copyDetail()">Copy text</button>
       </div>
-      <div :for="(block, index) in detailPage().blocks" :key="index">
+      <nav :if="detailHeadings().length >= 2" class="detail-outline" aria-label="Document sections">
+        <button :for="(heading, hIndex) in detailHeadings()" :key="heading.index" type="button" class="detail-outline-item" @click="jumpToDetailHeading(heading.index)">{{ heading.text }}</button>
+      </nav>
+      <div :for="(block, index) in detailPage().blocks" :key="index" :id="'detail-block-' + index">
         <h2 :if="block.kind === 'heading'" :class="'detail-heading detail-h' + block.level">{{ block.text }}</h2>
-        <p :if="block.kind === 'paragraph'" class="detail-paragraph">{{ block.text }}</p>
+        <p :if="block.kind === 'paragraph'" class="detail-paragraph"><span :for="(span, sIndex) in parseInline(block.text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><span :if="span.kind === 'text'">{{ span.text }}</span></span></p>
         <pre :if="block.kind === 'code'" class="detail-code">{{ block.text }}</pre>
-        <blockquote :if="block.kind === 'quote'" class="detail-quote">{{ block.text }}</blockquote>
+        <blockquote :if="block.kind === 'quote'" class="detail-quote"><span :for="(span, sIndex) in parseInline(block.text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><span :if="span.kind === 'text'">{{ span.text }}</span></span></blockquote>
         <hr :if="block.kind === 'rule'" class="detail-rule" />
         <img :if="block.kind === 'image'" class="detail-image" :src="block.url" :alt="block.alt" loading="lazy" referrerpolicy="no-referrer" />
-        <ul :if="block.kind === 'list' && !block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position">{{ item }}</li></ul>
-        <ol :if="block.kind === 'list' && block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position">{{ item }}</li></ol>
+        <ul :if="block.kind === 'list' && !block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position"><span :for="(span, sIndex) in parseInline(item)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><span :if="span.kind === 'text'">{{ span.text }}</span></span></li></ul>
+        <ol :if="block.kind === 'list' && block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position"><span :for="(span, sIndex) in parseInline(item)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><span :if="span.kind === 'text'">{{ span.text }}</span></span></li></ol>
       </div>
     </article>
     <span class="detail-hint">Enter to copy · Escape to close</span>
@@ -2022,6 +2056,11 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     <div :if="shortcutRefused().length" class="error" role="alert">
       <div :for="(item, index) in shortcutRefused()" :key="item.key">macOS did not give Scout {{ formatShortcut(item.shortcut) }} for "{{ item.title }}". Another app is already using it, so choose a different shortcut.</div>
     </div>
+    <h2 class="mt-5">Palette shortcuts</h2>
+    <p class="help">Built-in keys while Scout is open.</p>
+    <div class="shortcut-reference">
+      <div :for="(entry, index) in paletteShortcutReference" :key="index" class="shortcut-ref-row"><span>{{ entry[0] }}</span><kbd>{{ entry[1] }}</kbd></div>
+    </div>
       </section>
       <section :if="settingsSection() === 'appearance'" class="settings-group">
     <h2>Make yourself at home.</h2><p class="help">Follow your Mac, or choose an appearance for Scout.</p>
@@ -2123,7 +2162,8 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().passwords" @change="saveSearch({ passwords: $event.target.checked })"> List saved 1Password logins by title</label>
         <p class="help">Titles and identifiers only. Scout never reads a secret and never holds a vault credential; choosing a result hands it back to 1Password. Needs the 1Password command line tool.</p>
         <label for="web-engine">When you search, offer a web search with</label>
-        <select id="web-engine" :value="searchSettings().web" @change="saveSearch({ web: $event.target.value })"><option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option><option value="brave">Brave Search</option><option value="kagi">Kagi</option><option value="off">Off</option></select>
+        <select id="web-engine" :value="searchSettings().web" @change="saveSearch({ web: $event.target.value })"><option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option><option value="brave">Brave Search</option><option value="kagi">Kagi</option><option value="perplexity">Perplexity</option><option value="off">Off</option></select>
+        <p class="help">Bang prefixes also work anytime: !g, !gh, !yt, !w, !mdn, !npm, !px, !r, !so, and !maps.</p>
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().currency" @change="saveSearch({ currency: $event.target.checked })"> Convert currencies</label>
         <p class="help">Downloads the European Central Bank's reference rates about once a day from api.frankfurter.dev. The request carries no search text. Off until you turn it on. Units and temperatures always work offline.</p>
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().paste" @change="saveSearch({ paste: $event.target.checked })"> Paste snippets into the app you were using</label>
@@ -2244,7 +2284,11 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <input ref="commandTitle" id="command-title" x-model="title" required maxlength="120" placeholder="Something you use every day">
       <label for="command-content">{{ kind() === 'quicklink' ? 'URL' : 'Text to copy' }}</label>
       <textarea id="command-content" x-model="content" required maxlength="20000" rows="3" :placeholder="kind() === 'quicklink' ? 'https://example.com/search?q={query}' : 'Your reusable text'"></textarea>
-      <p class="help">{{ kind() === 'quicklink' ? 'Use {query} in the URL to include your search text.' : 'Snippets copy to your clipboard. Paste them wherever you need.' }}</p>
+      <p class="help">{{ kind() === 'quicklink' ? 'Use {query} in the URL to include your search text.' : 'Snippets copy to your clipboard. Click a placeholder to insert it.' }}</p>
+      <p :if="quicklinkPreview()" class="help quicklink-preview">Preview: {{ quicklinkPreview() }}</p>
+      <div :if="kind() === 'snippet'" class="placeholder-chips" role="group" aria-label="Snippet placeholders">
+        <button :for="(token, index) in snippetPlaceholders" :key="token" type="button" class="placeholder-chip" @click="insertPlaceholder(token)">{{ '{' + token + '}' }}</button>
+      </div>
       <label for="command-alias">Search alias <span class="muted">(optional)</span></label>
       <input id="command-alias" x-model="alias" maxlength="40" placeholder="A short name to find this faster">
       <label for="command-shortcut">Shortcut <span class="muted">(optional)</span></label>
@@ -2507,6 +2551,16 @@ header input:focus-visible { outline: none; }
 .detail-copy { flex-shrink: 0; font-size: 11px; padding: 5px 10px; }
 .detail-title { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.2px; }
 .detail-subtitle { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
+.detail-outline { display: flex; flex-wrap: wrap; gap: 6px; height: auto; margin: 0 0 12px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
+.detail-outline-item { padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--selected) 68%, transparent); color: var(--muted); font-size: 11px; }
+.detail-outline-item:hover { border-color: var(--selected-border); color: var(--ink); }
+.detail-inline-code { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: color-mix(in srgb, var(--field) 82%, transparent); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.shortcut-reference { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.shortcut-ref-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--muted); }
+.placeholder-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 6px; }
+.placeholder-chip { padding: 2px 7px; border: 1px solid var(--line); border-radius: 5px; background: color-mix(in srgb, var(--selected) 72%, transparent); color: var(--muted); font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.placeholder-chip:hover { border-color: var(--selected-border); color: var(--ink); }
+.quicklink-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; }
 .detail-heading { margin: 16px 0 6px; font-weight: 600; letter-spacing: -.2px; }
 .detail-h1 { font-size: 15px; } .detail-h2 { font-size: 13px; } .detail-h3 { font-size: 12px; color: var(--muted); }
 .detail-paragraph { margin: 0 0 10px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
