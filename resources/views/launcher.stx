@@ -131,7 +131,9 @@ const kind = state('quicklink')
 const content = state('')
 const alias = state('')
 const saving = state(false)
-const updateState = state<NativeUpdateState>({ currentVersion: pkg.version, phase: 'idle' })
+const updateState = state<NativeUpdateState>({ currentVersion: pkg.version, phase: 'idle' }, {
+  equals: (a, b) => a.phase === b.phase && a.version === b.version && a.currentVersion === b.currentVersion && a.percent === b.percent && a.error === b.error,
+})
 const updateBusy = derived(() => ['checking', 'downloading', 'installing'].includes(updateState().phase))
 const updateMessage = derived(() => {
   const update = updateState()
@@ -187,14 +189,22 @@ async function changeAutomaticUpdates(enabled) {
     fail(reason)
   }
 }
-function chooseSettings(value) { settingsSection.set(value); clearError(); if (value === 'general') void refreshLogin(); if (value === 'updates') void refreshUpdate() }
+function chooseSettings(value) {
+  settingsSection.set(value)
+  clearError()
+  if (settingsDetail.current) settingsDetail.current.scrollTop = 0
+  if (value === 'general') void refreshLogin()
+  if (value === 'updates') void refreshUpdate()
+}
 const loginEnabled = state(false)
 // Shown once, on the run that first set Scout up, and answered either way before it goes.
 const loginOffer = state(false)
 const loginBusy = state(false)
 const loginStatus = state('Checking macOS Login Items...')
+let loginCheckedAt = 0
 const settingsTitle = useRef('settingsTitle')
 const settingsSearch = useRef('settingsSearch')
+const settingsDetail = useRef('settingsDetail')
 const usageEnabled = state(true)
 const usageSummary = state<ActivitySummary | null>(null)
 const usageIssue = state('')
@@ -232,7 +242,8 @@ const themeImport = state('')
 const themeIssues = state([])
 const themeTokenList = [...themeTokens]
 const tokenLabel = token => token.replace(/-/g, ' ').replace(/^./, letter => letter.toUpperCase())
-const currentThemeId = () => preferences().theme?.value || ''
+const selectedThemeId = state('')
+const currentThemeId = () => selectedThemeId()
 const customThemeSelected = derived(() => savedThemes().some(row => String(row.id) === currentThemeId()))
 const colorMode = useColorMode({ initialMode: 'system', storageKey: 'launchpad.appearance' })
 const historyEnabled = state(false)
@@ -655,8 +666,8 @@ async function updateScout(action = 'check') {
   catch (reason) { updateState.set({ ...updateState(), phase: 'error', error: reason.message }) }
 }
 function checkForUpdates() { settingsSection.set('updates'); openSettings(true) }
-pollWhile(refreshUpdate, 500, () => paletteVisible() && settings() && settingsSection() === 'updates')
-pollWhile(refreshUpdate, 60000, () => paletteVisible() && !(settings() && settingsSection() === 'updates'))
+pollWhile(refreshUpdate, 500, () => paletteVisible() && settings() && settingsSection() === 'updates' && updateBusy())
+pollWhile(refreshUpdate, 60000, () => paletteVisible() && !(settings() && settingsSection() === 'updates' && updateBusy()))
 function closeSettings() {
   if (themeEditor()) cancelTheme()
   settings.set(false)
@@ -666,13 +677,15 @@ function closeSettings() {
   }
   void nextTick(() => search.current?.focus())
 }
-async function refreshLogin(initialize = false) {
+async function refreshLogin(initialize = false, force = false) {
   if (loginBusy()) return
+  if (!initialize && !force && loginCheckedAt > 0 && Date.now() - loginCheckedAt < 30_000) return
   loginBusy.set(true)
   try {
     const enabled = initialize
       ? await initializeLogin(nativeAutoLaunch, Boolean(preferences().loginInitialized), () => preference('loginInitialized', 'true'))
       : await nativeAutoLaunch.isEnabled()
+    loginCheckedAt = Date.now()
     loginEnabled.set(enabled)
     loginStatus.set(enabled ? 'Scout starts quietly in the menu bar when you sign in.' : 'Launch at login is off. If macOS needs approval, check System Settings > General > Login Items.')
   }
@@ -820,13 +833,15 @@ function preference(key, value) {
   return task
 }
 async function appearance(value) {
-  try {
-    await preference('appearance', value)
-    themePreference.set(value)
-    colorMode.set(value)
-    await nativeWindow.setAppearance(value)
+  const previous = themePreference()
+  batch(() => { themePreference.set(value); colorMode.set(value) })
+  void nativeWindow.setAppearance(value).catch(() => {})
+  try { await preference('appearance', value) }
+  catch (reason) {
+    batch(() => { themePreference.set(previous); colorMode.set(previous) })
+    void nativeWindow.setAppearance(previous).catch(() => {})
+    fail(reason)
   }
-  catch (reason) { fail(reason) }
 }
 /**
  * Colours and type are custom properties on the root element, so applying a theme is setting them there. The mode is
@@ -862,11 +877,14 @@ function cancelTheme() {
   batch(() => { themeEditor.set(false); activeTheme.set(resolveThemeSelection(currentThemeId(), savedThemes())) })
 }
 async function chooseTheme(id) {
-  try {
-    await preference('theme', id)
-    activeTheme.set(resolveThemeSelection(id, savedThemes()))
+  const previousId = selectedThemeId()
+  const previous = activeTheme()
+  batch(() => { selectedThemeId.set(id); activeTheme.set(resolveThemeSelection(id, savedThemes())) })
+  try { await preference('theme', id) }
+  catch (reason) {
+    batch(() => { selectedThemeId.set(previousId); activeTheme.set(previous) })
+    fail(reason)
   }
-  catch (reason) { fail(reason) }
 }
 async function saveTheme() {
   saving.set(true)
@@ -877,7 +895,7 @@ async function saveTheme() {
     const row = await api('themes' + (id ? '/' + id : ''), id ? 'PATCH' : 'POST', body)
     savedThemes.set(await all('themes'))
     await preference('theme', String(row.id))
-    batch(() => { activeTheme.set(readStoredTheme(row)); themeEditor.set(false) })
+    batch(() => { selectedThemeId.set(String(row.id)); activeTheme.set(readStoredTheme(row)); themeEditor.set(false) })
   }
   catch (reason) { fail(reason) }
   finally { saving.set(false) }
@@ -895,7 +913,7 @@ async function importTheme() {
     const row = await api('themes', 'POST', { name: theme.name, light: JSON.stringify(theme.light), dark: JSON.stringify(theme.dark), font: JSON.stringify(theme.font) })
     savedThemes.set(await all('themes'))
     await preference('theme', String(row.id))
-    batch(() => { activeTheme.set(readStoredTheme(row)); themeImport.set('') })
+    batch(() => { selectedThemeId.set(String(row.id)); activeTheme.set(readStoredTheme(row)); themeImport.set('') })
   }
   catch (reason) { themeIssues.set([reason.message]) }
 }
@@ -989,7 +1007,9 @@ async function loadPreferences() {
   colorMode.set(theme)
   await nativeWindow.setAppearance(theme)
   savedThemes.set(await all('themes').catch(() => []))
-  activeTheme.set(resolveThemeSelection(values.theme?.value || '', savedThemes()))
+  const themeId = values.theme?.value || ''
+  selectedThemeId.set(themeId)
+  activeTheme.set(resolveThemeSelection(themeId, savedThemes()))
   if (values.githubScope) githubScope.set(values.githubScope.value)
   if (values.search) { searchSettings.set(readSearchSettings(values.search.value)); behavior.paste = searchSettings().paste }
   if (values.history) {
@@ -1810,6 +1830,16 @@ function key(event) {
     settingsSearch.current?.focus()
     return
   }
+  if (settings() && !themeEditor() && event.metaKey && (event.key === ']' || event.key === '[')) {
+    const sections = visibleSettings()
+    if (sections.length) {
+      event.preventDefault()
+      const idx = Math.max(0, sections.findIndex(item => item.id === settingsSection()))
+      const next = (idx + (event.key === ']' ? 1 : -1) + sections.length) % sections.length
+      chooseSettings(sections[next]!.id)
+    }
+    return
+  }
   if (settings() && !themeEditor() && event.target === settingsSearch.current && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
     const sections = visibleSettings()
     if (sections.length) {
@@ -2186,9 +2216,9 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <p :if="!visibleSettings().length" class="help settings-no-results">No settings found.</p>
       <div class="settings-sidebar-about"><img :src="scoutMark" width="24" height="24" alt=""><div class="flex flex-col"><strong>Scout</strong><span>Version {{ updateState().currentVersion }}</span></div></div>
     </aside>
-    <div class="dialog-body settings-detail" :class="{ 'settings-detail-updates': settingsSection() === 'updates' }">
+    <div ref="settingsDetail" class="dialog-body settings-detail" :class="{ 'settings-detail-updates': settingsSection() === 'updates' }">
       <div class="settings-heading" :class="{ 'settings-heading-compact': settingsSection() === 'updates' }"><span class="settings-hero-icon" :style="'background:' + currentSettings().color" aria-hidden="true"><svg viewBox="0 0 24 24"><path :d="currentSettings().icon" /></svg></span><h2>{{ currentSettings().title }}</h2><p class="help">{{ currentSettings().description }}</p></div>
-      <section :if="settingsSection() === 'general'">
+      <section x-show="settingsSection() === 'general'">
         <div :if="loginOffer()" class="login-offer settings-group">
           <h2>Start Scout with your Mac?</h2>
           <p class="help">Scout lives in the menu bar and opens with Command Space. It can only answer that shortcut while it is running, so unless it starts when you sign in you would have to open it by hand first — which is the thing it is here to save you.</p>
@@ -2201,12 +2231,12 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <div class="settings-group">
           <label class="toggle-row"><span>Open at Login</span><input type="checkbox" role="switch" :checked="loginEnabled()" :disabled="loginBusy()" @change="changeLogin($event.target.checked)"></label>
           <p class="help" role="status">{{ loginStatus() }}</p>
-          <button type="button" class="text-action" :disabled="loginBusy()" @click="refreshLogin()">Refresh login status</button>
+          <button type="button" class="text-action" :disabled="loginBusy()" @click="refreshLogin(false, true)">Refresh login status</button>
         </div>
         <div class="settings-group"><div class="setting-row"><span>Open Scout</span><kbd>⌘ Space</kbd></div><p class="help">Click the menu bar icon or use the shortcut to search. Escape and clicking outside hide the palette while Scout keeps running.</p></div>
         <button type="button" class="settings-group settings-link" @click="chooseSettings('updates')"><span>Software Update</span><span aria-hidden="true">›</span></button>
       </section>
-      <section :if="settingsSection() === 'updates'">
+      <section x-show="settingsSection() === 'updates'">
         <div class="settings-group update-card" :class="{ 'update-card-error': updateState().phase === 'error' }" :aria-busy="updateBusy()">
           <div class="update-card-heading">
             <span class="update-symbol" :class="{ 'update-symbol-busy': ['checking', 'installing'].includes(updateState().phase), 'update-symbol-ready': ['current', 'ready', 'installed'].includes(updateState().phase) }" aria-hidden="true"><svg viewBox="0 0 24 24"><path :if="['current', 'ready', 'installed'].includes(updateState().phase)" d="m6 12 4 4 8-8"/><path :if="['available', 'downloading'].includes(updateState().phase)" d="M12 4v11m-4-4 4 4 4-4M5 17v3h14v-3"/><path :if="updateState().phase === 'error' || updateState().phase === 'unavailable'" d="M12 5v9m0 4v1"/><path :if="['idle', 'checking', 'installing'].includes(updateState().phase)" d="M20 7v5h-5M20 12a8 8 0 1 0-2.3 5.7M20 12l-3-3"/></svg></span>
@@ -2226,7 +2256,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         </div>
         <div :if="updateState().phase !== 'unavailable'" class="settings-group"><label class="toggle-row"><span>Automatic Updates</span><input type="checkbox" role="switch" :disabled="!preferencesReady()" :checked="automaticUpdatesEnabled()" @change="changeAutomaticUpdates($event.target.checked)"></label><p class="help">Check every six hours and download verified updates in the background. You choose when to install and restart.</p></div>
       </section>
-      <section :if="settingsSection() === 'shortcuts'" class="settings-group">
+      <section x-show="settingsSection() === 'shortcuts'" class="settings-group">
     <h2>Shortcuts</h2>
     <p class="help">Keys that reach Scout wherever you are. A command's shortcut runs it without opening the palette. Add one when you create or edit a command.</p>
     <div class="setting-row"><div><strong>Open Scout</strong><p class="help">Opens the palette and focuses search.</p></div><kbd>{{ formatShortcut(launcherShortcut) }}</kbd></div>
@@ -2250,7 +2280,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       </div>
     </details>
       </section>
-      <section :if="settingsSection() === 'appearance'" class="settings-group">
+      <section x-show="settingsSection() === 'appearance'" class="settings-group">
     <h2>Make yourself at home.</h2><p class="help">Follow your Mac, or choose an appearance for Scout.</p>
     <div class="theme-options" role="group" aria-label="Appearance" :style="'--preview-light-surface:' + activeTheme().light.surface + ';--preview-light-selected:' + activeTheme().light.selected + ';--preview-dark-surface:' + activeTheme().dark.surface + ';--preview-dark-selected:' + activeTheme().dark.selected">
       <button type="button" :class="themePreference() === 'system' ? 'theme-option active' : 'theme-option'" @click="appearance('system')" :aria-pressed="themePreference() === 'system'"><span class="system-preview theme-preview"></span>System</button>
@@ -2311,7 +2341,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       </div>
     </div>
       </section>
-      <section :if="settingsSection() === 'clipboard'" class="settings-group">
+      <section x-show="settingsSection() === 'clipboard'" class="settings-group">
     <h2>Clipboard History</h2>
     <label class="toggle-row"><input type="checkbox" role="switch" :disabled="historyClearing() || historyPreferenceBusy()" :checked="historyEnabled()" @change="historyPreference(!historyEnabled())"> Record new clipboard text</label>
     <p class="help">Stored only on this Mac, up to 200 entries. Protected and transient pasteboard types are skipped, with additional checks for known password managers. Unmarked sensitive text can still be captured. Pause before copying anything you want to keep out of history.</p>
@@ -2320,7 +2350,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     <select id="history-days" :disabled="historyClearing() || historyPreferenceBusy()" :value="historyDays()" @change="historyPreference(historyEnabled(), $event.target.value)"><option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option></select>
     <div class="setting-actions"><span class="help">{{ historyStatus() }}</span><button :if="historyPreferenceUnsaved()" type="button" class="text-action" :disabled="historyClearing() || historyPreferenceBusy()" @click="historyPreference(false)">Save paused setting</button><button type="button" class="danger-button" :disabled="historyClearing() || historyPreferenceBusy()" @click="clearHistory()">Clear history</button></div>
       </section>
-      <section :if="settingsSection() === 'github'" class="settings-group">
+      <section x-show="settingsSection() === 'github'" class="settings-group">
     <h2>GitHub {{ githubViewer() ? '· @' + githubViewer().login : '' }}</h2>
     <p class="help">Repository, issue and pull request search works publicly. Connect for private repositories, assigned issues, review requests and notifications. Searches run only in the GitHub tab.</p>
     <form :if="!githubViewer()" @submit.prevent="connectAccount()">
@@ -2331,7 +2361,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     </form>
     <button :if="githubViewer()" type="button" class="secondary-button" @click="disconnectAccount()">Disconnect GitHub</button>
       </section>
-      <section :if="settingsSection() === 'pantry'" class="settings-group">
+      <section x-show="settingsSection() === 'pantry'" class="settings-group">
         <h2>Your tools, through Pantry.</h2>
         <p class="help">Search applications, command line tools, libraries and fonts locally. Install, reinstall and uninstall packages through the Pantry service, using your user account and its package permissions.</p>
         <p class="help">Set up or update Pantry in your terminal. For a new connection, enter the pairing code within five minutes.</p>
@@ -2343,7 +2373,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <p class="help" role="status">{{ pantryRestoring() ? 'Waiting for macOS to check the saved connection...' : pantryStatus() }}</p>
         <p class="help">The connection token stays in macOS Keychain. Catalog refreshes and original logos load from Pantry's GitHub repository. Package searches stay on this Mac.</p>
       </section>
-      <section :if="settingsSection() === 'search'" class="settings-group">
+      <section x-show="settingsSection() === 'search'" class="settings-group">
         <h2>Find more, faster.</h2>
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().files" @change="saveSearch({ files: $event.target.checked })"> Search file names on this Mac</label>
         <p class="help">Uses Spotlight's index. Library, hidden items, dependencies and app internals are skipped. File names stay on this Mac and are not stored.</p>
@@ -2365,7 +2395,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <p class="help">The Windows, People and Calendar tabs ask macOS for permission the first time. Windows needs Accessibility. Contacts and Calendar use Automation. Result details stay in memory. Local usage records only the command category.</p>
         <div class="flex gap-3 items-center"><button type="button" class="text-action" @click="openPrivacySettings('accessibility')">Accessibility settings</button><button type="button" class="text-action" @click="openPrivacySettings('automation')">Automation settings</button></div>
       </section>
-      <section :if="settingsSection() === 'extensions'" class="settings-group">
+      <section x-show="settingsSection() === 'extensions'" class="settings-group">
         <h2>Extensions</h2>
         <p class="help">An extension adds quicklinks and snippets from a JSON file. It cannot run code, use the network or read files, so installing one is as safe as pasting text.</p>
         <div :for="(row, index) in extensionRows()" :key="row.id" class="setting-row"><div><strong>{{ row.name }}</strong><p class="help">{{ extensionSummary(row) }}</p></div><div class="flex gap-3 items-center"><input type="checkbox" role="switch" :checked="row.enabled" @change="toggleExtension(row)" :aria-label="'Enable ' + row.name"><button type="button" class="text-action" @click="removeExtension(row)">Remove</button></div></div>
@@ -2374,7 +2404,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <div :if="extensionIssues().length" class="error" role="alert"><div :for="(issue, index) in extensionIssues()" :key="index">{{ issue }}</div></div>
         <div class="flex gap-3 items-center"><button type="button" class="save-button" @click="installExtension()" :disabled="!extensionDraft().trim()">Install</button><button type="button" class="text-action" @click="extensionDraft.set(sampleManifest)">Use an example</button></div>
       </section>
-      <section :if="settingsSection() === 'sync'" class="settings-group">
+      <section x-show="settingsSection() === 'sync'" class="settings-group">
         <h2>One setup, every Mac.</h2>
         <p class="help">Your commands, themes, extensions, favourites and settings written to a single file, and read back on another Mac. Nothing leaves this Mac on its own: the file goes where you put it, and Scout has no account and no server to sync through.</p>
         <p class="help">Clipboard history and usage records are never in the file. Neither are your GitHub and Pantry tokens, which stay in this Mac's keychain — the other Mac asks for its own.</p>
@@ -2412,9 +2442,10 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <div :if="syncFolder()" class="setting-row"><div><strong>{{ syncFolder() }}</strong><p class="help">Named after this Mac, so each machine keeps its own file in the same folder.</p></div><button type="button" class="text-action" @click="stopKeepingCopy()">Stop</button></div>
         <p :if="syncStatus()" class="help" role="status">{{ syncStatus() }}</p>
       </section>
-      <section :if="settingsSection() === 'usage'" class="settings-group">
+      <section x-show="settingsSection() === 'usage'" class="settings-group">
     <div class="setting-row"><div><h2>Your year, in commands.</h2><p class="help">Keep local activity for your future year review.</p></div><input type="checkbox" role="switch" :checked="usageEnabled()" @change="usagePreference(!usageEnabled())" aria-label="Record local usage"></div>
     <p class="help">Records app sessions, time running, time the palette is open, app and link launches, action types, application names and command latency through the local API. Search text, file paths, snippet and clipboard contents stay out of usage records. Nothing is sent to Stacks.</p>
+    <p :if="!usageSummary() && !usageIssue()" class="help" role="status">Loading usage summary…</p>
     <div :if="usageSummary()" class="usage-stats"><div><strong>{{ usageSummary().sessions }}</strong><span>app sessions</span></div><div><strong>{{ usageSummary().paletteOpens }}</strong><span>palette opens</span></div><div><strong>{{ formatUsageTime(usageSummary().runningMs) }}</strong><span>app running</span></div><div><strong>{{ formatUsageTime(usageSummary().visibleMs) }}</strong><span>palette open</span></div><div><strong>{{ usageSummary().applicationsOpened }}</strong><span>apps opened</span></div><div><strong>{{ usageSummary().linksOpened }}</strong><span>links opened</span></div><div><strong>{{ usageSummary().commands }}</strong><span>commands</span></div><div><strong>{{ usageSummary().activeDays }}</strong><span>active days</span></div><div><strong>{{ usageSummary().longestStreak }}</strong><span>day streak</span></div></div>
     <div :if="usageSummary()?.pantry">
       <h2>Pantry installs</h2>
