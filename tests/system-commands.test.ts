@@ -49,6 +49,9 @@ test('familiar phrases find the right command', () => {
   // 'play' and 'pause' are the words people reach for, and both mean the one command.
   expect(first('play')).toBe('music-play-pause')
   expect(first('pause')).toBe('music-play-pause')
+  expect(first('downloads folder')).toBe('open-downloads')
+  expect(first('relaunch finder')).toBe('restart-finder')
+  expect(first('relaunch dock')).toBe('restart-dock')
   expect(systemCommandResults().every(item => item.kind === 'system' && item.key === `system:${item.content}`)).toBe(true)
 })
 

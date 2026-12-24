@@ -41,6 +41,12 @@ set volume output volume target`, 'macOS') },
   { id: 'volume-down', title: 'Volume Down', subtitle: 'System · Lower the output volume', aliases: ['quieter', 'decrease volume', 'turn it down'], plan: script(`set target to (output volume of (get volume settings)) - 10
 if target < 0 then set target to 0
 set volume output volume target`, 'macOS') },
+  { id: 'open-downloads', title: 'Open Downloads', subtitle: 'System · Open your Downloads folder in Finder', aliases: ['downloads folder', 'finder downloads'], plan: script('tell application "Finder"\nopen (path to downloads folder)\nactivate\nend tell', 'Finder') },
+  { id: 'open-desktop', title: 'Open Desktop', subtitle: 'System · Open your Desktop folder in Finder', aliases: ['desktop folder', 'finder desktop'], plan: script('tell application "Finder"\nopen (path to desktop folder)\nactivate\nend tell', 'Finder') },
+  { id: 'open-applications', title: 'Open Applications Folder', subtitle: 'System · Open the Applications folder in Finder', aliases: ['apps folder', 'applications folder'], plan: script('tell application "Finder"\nopen (path to applications folder)\nactivate\nend tell', 'Finder') },
+  { id: 'open-trash', title: 'Open Trash', subtitle: 'System · View items in the Trash', aliases: ['show trash', 'view trash', 'open bin'], plan: script('tell application "Finder"\nopen trash\nactivate\nend tell', 'Finder') },
+  { id: 'restart-finder', title: 'Restart Finder', subtitle: 'System · Relaunch Finder windows', aliases: ['relaunch finder', 'kill finder'], plan: { type: 'spawn', command: '/usr/bin/killall', args: ['Finder'] } },
+  { id: 'restart-dock', title: 'Restart Dock', subtitle: 'System · Relaunch the macOS Dock', aliases: ['relaunch dock', 'kill dock'], plan: { type: 'spawn', command: '/usr/bin/killall', args: ['Dock'] } },
 ]
 
 /**

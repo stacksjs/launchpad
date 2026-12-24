@@ -41,6 +41,8 @@ test.each([
   ['Adobe Photoshop 2026', 'ps'], ['Visual Studio Code - Insiders', 'code insiders'],
   ['Calculator', 'calc'], ['Maps', 'directions'], ['Books', 'ebooks'], ['Stickies', 'sticky notes'], ['Time Machine', 'backup'],
   ['Xcode', 'swift'], ['Simulator', 'ios simulator'], ['Docker Desktop', 'containers'], ['Postman', 'api client'],
+  ['Cursor', 'ai editor'], ['TablePlus', 'postgres'], ['OrbStack', 'docker'], ['Linear', 'bug tracker'],
+  ['1Password', '1p'], ['Console', 'logs'], ['Font Book', 'fonts'], ['Digital Color Meter', 'eyedropper'],
 ])('%s is discoverable by the familiar name %s', (title, alias) => {
   const item = app(title)
   const search = createResultSearch([item])
