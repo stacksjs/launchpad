@@ -1,0 +1,76 @@
+import { expect, test } from 'bun:test'
+import { baseConversionResult, colorResults, directPathResult, directUrlResult, instantResults, utilityResults } from '../resources/functions/instant'
+
+test('hex, rgb and hsl colors convert accurately and carry a live hex swatch', () => {
+  const fromHex = colorResults('#ff3b30')
+  expect(fromHex.map(item => item.content)).toEqual(['rgb(255, 59, 48)', 'hsl(3, 100%, 59%)'])
+  expect(fromHex.every(item => item.color === '#ff3b30')).toBe(true)
+
+  const fromShort = colorResults('#fff')
+  expect(fromShort[0]?.content).toBe('rgb(255, 255, 255)')
+  expect(fromShort[0]?.color).toBe('#ffffff')
+
+  const fromRgb = colorResults('rgb(59, 130, 246)')
+  expect(fromRgb[0]?.content).toBe('#3b82f6')
+  expect(fromRgb[0]?.color).toBe('#3b82f6')
+
+  const fromHsl = colorResults('hsl(0, 100%, 50%)')
+  expect(fromHsl[0]?.content).toBe('#ff0000')
+  expect(fromHsl[1]?.content).toBe('rgb(255, 0, 0)')
+
+  for (const invalid of ['', '#12345', 'rgb(256, 0, 0)', 'hsl(0, 120%, 50%)', 'red']) {
+    expect(colorResults(invalid)).toEqual([])
+  }
+})
+
+test('number base conversions translate between hex, binary, octal and decimal', () => {
+  expect(baseConversionResult('0xff in dec')?.content).toBe('255')
+  expect(baseConversionResult('255 in hex')?.content).toBe('0xff')
+  expect(baseConversionResult('42 to bin')?.content).toBe('0b101010')
+  expect(baseConversionResult('0b101010 -> dec')?.content).toBe('42')
+  expect(baseConversionResult('493 as oct')?.content).toBe('0o755')
+  expect(baseConversionResult('0o755 = dec')?.content).toBe('493')
+  expect(baseConversionResult('hello in hex')).toBeNull()
+})
+
+test('unix timestamps decode and uuid/epoch utilities generate copyable values', () => {
+  const fixedNow = Date.UTC(2026, 11, 24, 0, 0, 0)
+  const uuid = utilityResults('uuid', { uuid: () => '11111111-2222-4333-8444-555555555555' })
+  expect(uuid).toHaveLength(1)
+  expect(uuid[0]?.content).toBe('11111111-2222-4333-8444-555555555555')
+
+  const epoch = utilityResults('timestamp', { now: () => fixedNow })
+  expect(epoch.map(item => item.content)).toEqual([String(Math.floor(fixedNow / 1000)), '2026-12-24T00:00:00.000Z'])
+
+  const decodedSeconds = utilityResults('1700000000')
+  expect(decodedSeconds[0]?.content).toBe('2023-11-14T22:13:20.000Z')
+  const decodedMs = utilityResults('1700000000000')
+  expect(decodedMs[0]?.content).toBe('2023-11-14T22:13:20.000Z')
+  expect(utilityResults('2020')).toEqual([])
+})
+
+test('direct URLs, localhost addresses and clean domains open directly without hijacking app names', () => {
+  expect(directUrlResult('https://bughq.org/issues')?.content).toBe('https://bughq.org/issues')
+  expect(directUrlResult('bughq.org')?.content).toBe('https://bughq.org/')
+  expect(directUrlResult('localhost:3000/api')?.content).toBe('http://localhost:3000/api')
+  expect(directUrlResult('Safari.app')).toBeNull()
+  expect(directUrlResult('notes.txt')).toBeNull()
+  expect(directUrlResult('hello world.com')).toBeNull()
+})
+
+test('home and absolute paths resolve cleanly for direct browsing', () => {
+  const home = '/Users/chris'
+  expect(directPathResult('~/Downloads', home)).toMatchObject({ kind: 'file', content: '/Users/chris/Downloads', directory: true })
+  expect(directPathResult('~/notes.md', home)).toMatchObject({ kind: 'file', content: '/Users/chris/notes.md', directory: false })
+  expect(directPathResult('/Applications', home)).toMatchObject({ kind: 'file', content: '/Applications', directory: false })
+  expect(directPathResult('~/Downloads', '')).toBeNull()
+  expect(directPathResult('relative/path', home)).toBeNull()
+})
+
+test('instantResults routes colors, bases, timestamps, urls and paths in priority order', () => {
+  expect(instantResults('#18181b')[0]?.color).toBe('#18181b')
+  expect(instantResults('255 in hex')[0]?.content).toBe('0xff')
+  expect(instantResults('bughq.org')[0]?.kind).toBe('quicklink')
+  expect(instantResults('~/Code', { home: '/Users/chris' })[0]?.content).toBe('/Users/chris/Code')
+  expect(instantResults('Safari')).toEqual([])
+})

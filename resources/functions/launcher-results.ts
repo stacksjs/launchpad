@@ -2,6 +2,7 @@ import { clipboardResults } from './clipboard'
 import { conversionResult } from './convert'
 import type { RatesState } from './convert'
 import { emojiQuery } from './emoji'
+import { instantResults } from './instant'
 import { idleVisible } from './result-list'
 import { createResultSearch } from './search'
 import { normalizeSearchText } from './search-text'
@@ -34,6 +35,8 @@ export interface ComposeInputs {
   calculate: (input: string) => string | null
   /** True while a folder is open, when the listing stands on its own and needs no query to be worth showing. */
   browsing?: boolean
+  /** Current user's home directory, used for direct ~/... path quick-open. */
+  home?: string
 }
 
 /** How many file matches ride along at the end of an ordinary search. The Files tab shows them all. */
@@ -93,7 +96,8 @@ export function composeResults(input: ComposeInputs): Result[] {
   const boundedFound = found.filter(item => item.kind !== 'clipboard' || ++clipboardCount <= inlineClipboard)
   const answer = input.calculate(query)
   const conversion = answer === null ? conversionResult(query, input.rates) : null
-  const lead = answer !== null ? [calculatorRow(answer)] : conversion ? [conversion] : []
+  const instant = answer === null && !conversion ? instantResults(query, { home: input.home }) : []
+  const lead = answer !== null ? [calculatorRow(answer)] : conversion ? [conversion] : instant
   const files = input.settings.files && text.length >= inlineFileMinimum ? narrowFiles(input.files, query).slice(0, inlineFiles) : []
   const web = webSearchResult(query, input.settings.web)
   return [...(input.selection ?? []), ...lead, ...boundedFound, ...(input.passwords ?? []), ...files, ...(web ? [web] : [])]

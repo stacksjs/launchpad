@@ -27,6 +27,8 @@ export interface Result {
   detail?: string
   /** True for a folder, which is stepped into rather than opened. */
   directory?: boolean
+  /** Hex color shown as a live swatch inside the row icon tile for color utility results. */
+  color?: string
 }
 
 const splitWords = (value: string) => value.split(/[^\p{L}\p{N}+#]+/u).filter(Boolean)

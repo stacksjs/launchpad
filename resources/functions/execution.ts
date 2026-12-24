@@ -50,7 +50,7 @@ export function createExecutor(ports: ExecutionPorts) {
         if (result.kind === 'application') await ports.openApplication(result.content)
         else if (result.kind === 'github' || result.kind === 'bookmark') await ports.openLink(result.content)
         else if (result.kind === 'quicklink') {
-          if (result.key === 'selection:open') {
+          if (result.key === 'selection:open' || result.key.startsWith('direct:url:')) {
             const parsed = new URL(result.content)
             if (!['https:', 'http:'].includes(parsed.protocol)) throw new Error('Quicklinks must use an http or https URL.')
             await ports.openLink(parsed.href)
