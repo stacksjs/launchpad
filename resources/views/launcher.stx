@@ -110,6 +110,14 @@ const loading = state(true)
 const error = state('')
 /** The privacy pane that would settle the current error, when the failure names one. */
 const errorPermission = state('')
+const toast = state('')
+let toastTimer: ReturnType<typeof setTimeout> | null = null
+function showToast(message: string) {
+  if (toastTimer) clearTimeout(toastTimer)
+  toast.set(message)
+  toastTimer = setTimeout(() => { toast.set(''); toastTimer = null }, 1600)
+}
+const commandHeld = state(false)
 const status = state('Ready when you are')
 const editor = state(false)
 const aliasApplication = state<Result | null>(null)
@@ -282,7 +290,7 @@ const searchEmoji = (input, scope) => emojiIndex()(input, scope)
 const matchedResults = derived(() => {
   if (category() === 'pantry') return searchPackages()(query())
   if (category() === 'github') return githubCommands()
-  return composeResults({ category: category(), query: query(), clipboardSource: historySource(), searchLocal: searchLocal(), searchEmoji, files: fileItems(), windows: windowItems(), contacts: contactItems(), events: eventItems(), music: musicItems(), selection: selectionRows(), passwords: passwordRows(), rates: ratesState(), settings: searchSettings(), calculate, browsing: Boolean(browsePath()) })
+  return composeResults({ category: category(), query: query(), clipboardSource: historySource(), searchLocal: searchLocal(), searchEmoji, files: fileItems(), windows: windowItems(), contacts: contactItems(), events: eventItems(), music: musicItems(), selection: selectionRows(), passwords: passwordRows(), rates: ratesState(), settings: searchSettings(), calculate, browsing: Boolean(browsePath()), home: homePath() })
 })
 const showSuggested = derived(() => category() === 'all' && !query().trim() && !selectionRows().length)
 const suggested = derived(() => showSuggested() ? suggestedResults(matchedResults()) : { items: matchedResults(), count: 0 })
@@ -1258,6 +1266,14 @@ async function revealActive() {
   try { await revealInFinder(item.content); await dismissLauncher() }
   catch (reason) { fail(reason) }
 }
+async function copyActiveQuick() {
+  const item = active()
+  if (!item) return
+  const text = item.detail || (['calculator', 'clipboard', 'snippet', 'emoji', 'quicklink', 'bookmark'].includes(item.kind) ? item.content : item.title)
+  if (!text) return
+  try { await clipboard.writeText(text); showToast('Copied') }
+  catch (reason) { fail(reason) }
+}
 async function copySecondary() {
   const text = secondary().copy
   if (!text) return
@@ -1422,6 +1438,7 @@ async function favorite() {
   try {
     const saved = await api('ranking', 'POST', { key: item.key, action: 'favorite' })
     records.set({ ...records(), [item.key]: { ...saved, lastUsed: saved.lastUsed ?? saved.last_used } })
+    showToast(saved?.favorite ? 'Added to favorites' : 'Removed from favorites')
   }
   catch (reason) { fail(reason) }
 }
@@ -1541,6 +1558,7 @@ async function remove() {
     const record = records()[item.key]
     if (record) await api('launch-records/' + record.id, 'DELETE').catch(() => {})
     await reload()
+    showToast('Deleted')
   }
   catch (reason) { fail(reason) }
 }
@@ -1577,6 +1595,30 @@ function key(event) {
   }
   if (event.metaKey && event.key === ',') { event.preventDefault(); if (settings()) closeSettings(); else openSettings(); return }
   if (settings() || packageDetail() || editor()) return
+  if (event.key === 'Meta') { commandHeld.set(true); return }
+  if (event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && /^[1-9]$/.test(event.key)) {
+    const pick = results()[Number(event.key) - 1]
+    if (pick) { event.preventDefault(); commandHeld.set(false); selected.set(Number(event.key) - 1); void run(pick); return }
+  }
+  if (event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && event.key.toLowerCase() === 'c' && event.target === search.current && search.current?.selectionStart === search.current?.selectionEnd) {
+    event.preventDefault(); void copyActiveQuick(); return
+  }
+  if (event.key === 'Tab' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && event.target === search.current) {
+    const item = active()
+    if (item?.kind === 'mode') { event.preventDefault(); chooseCategory(item.content); return }
+    if (item?.kind === 'file' && item.directory) {
+      event.preventDefault()
+      if (category() !== 'file') category.set('file')
+      void openFolder(item.content)
+      return
+    }
+    if (item?.kind === 'quicklink' && item.content?.includes('{query}')) {
+      event.preventDefault()
+      query.set((item.alias || item.title) + ' ')
+      void nextTick(() => search.current?.focus())
+      return
+    }
+  }
   if (event.metaKey && event.key === 'ArrowUp' && category() === 'file' && browsePath()) { event.preventDefault(); leaveFolder(); return }
   if (event.metaKey && event.key.toLowerCase() === 'l') { event.preventDefault(); showLargeType(); return }
   if (event.metaKey && event.key.toLowerCase() === 'y') { event.preventDefault(); showDetail(); return }
@@ -1618,14 +1660,15 @@ let historyActionKey = ''
 effect(() => { const key = active()?.key || ''; if (key !== historyActionKey) { historyActionKey = key; historyActionStatus.set('') } })
 effect(() => { items(); if (category() !== 'clipboard') resetResultPosition() })
 useEventListener('keydown', key, { capture: true })
+useEventListener('keyup', event => { if (event.key === 'Meta') commandHeld.set(false) }, { capture: true })
 onMount(() => {
   const resize = new ResizeObserver(syncResultScroll)
   if (list.current) resize.observe(list.current)
-  const stopBlur = windowEvents.onBlur(() => { if (paletteVisible()) void dismissLauncher() })
+  const stopBlur = windowEvents.onBlur(() => { commandHeld.set(false); if (paletteVisible()) void dismissLauncher() })
   const stopFocus = windowEvents.onFocus(() => { paletteVisibility(true); void refreshUpdate(); void refreshApplications().catch(fail); if (settings() && settingsSection() === 'general') void refreshLogin(); if (!settings() && !editor() && !packageDetail()) void nextTick(() => search.current?.focus()) })
   const stopClose = windowEvents.onClose(() => paletteVisibility(false))
   const stopMinimize = windowEvents.onMinimize(() => paletteVisibility(false))
-  onDestroy(() => { resize.disconnect(); paletteVisibility(false); void flushUsage(); stopBlur(); stopFocus(); stopClose(); stopMinimize() })
+  onDestroy(() => { if (toastTimer) clearTimeout(toastTimer); resize.disconnect(); paletteVisibility(false); void flushUsage(); stopBlur(); stopFocus(); stopClose(); stopMinimize() })
 })
 onMount(async () => {
   try { await loadPreferences(); await menu.set({ menus: standardMenus.leading('Scout', { settings: openSettings }) }) } catch (reason) { fail(reason) }
@@ -1788,7 +1831,8 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
           <span :if="item.kind === 'bookmark'" class="i-f7-bookmark"></span>
           <span :if="item.kind === 'snippet'" class="i-f7-text-alignleft"></span>
           <span :if="item.kind === 'clipboard' && !item.icon" class="i-f7-doc-on-clipboard"></span>
-          <span :if="item.kind === 'calculator'" class="i-f7-number"></span>
+          <span :if="item.color" class="color-swatch" :style="'background:' + item.color"></span>
+          <span :if="item.kind === 'calculator' && !item.color" class="i-f7-number"></span>
           <span :if="item.kind === 'github'" class="i-f7-chevron-left-slash-chevron-right"></span>
           <span :if="item.kind === 'file'" :class="item.subtitle.startsWith('Folder') ? 'i-f7-folder' : 'i-f7-doc'"></span>
           <span :if="item.kind === 'system' || item.kind === 'setup'" :class="item.kind === 'system' && item.content === 'empty-trash' ? 'i-f7-trash' : 'i-f7-gear-alt'"></span>
@@ -1804,7 +1848,8 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <span class="result-copy"><span class="result-title" :title="item.title">{{ clipboardDisplayTitle(item) }}</span><span class="result-subtitle" :title="item.subtitle">{{ category() === 'clipboard' ? clipboardListSubtitle(item) : item.subtitle }}</span></span>
         <span :if="item.kind === 'pantry'" class="package-badge">{{ item.installedVersion ? 'Installed' : item.package?.kind }}</span>
         <span :if="item.favorite" class="star" aria-label="Favorite">★</span>
-        <span :if="viewport().start + index === selected()" class="return-key" aria-hidden="true">↵</span>
+        <span :if="commandHeld() && viewport().start + index < 9" class="quick-key" aria-hidden="true">⌘{{ viewport().start + index + 1 }}</span>
+        <span :if="!commandHeld() && viewport().start + index === selected()" class="return-key" aria-hidden="true">↵</span>
       </button>
       </div>
       <div :if="gridMode()" class="result-grid" :style="'grid-template-columns:repeat(' + gridColumnCount() + ',minmax(0,1fr))'">
@@ -1832,6 +1877,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
   <p :if="category() === 'github'" class="px-5 github-status" role="status">{{ githubLoading() ? 'Searching GitHub...' : githubStatus() }}</p>
   <p :if="category() === 'pantry'" class="px-5 github-status" role="status">{{ pantryStatus() }}</p>
 
+  <div :if="toast()" class="palette-toast" role="status" aria-live="polite">{{ toast() }}</div>
   <footer class="flex gap-2 items-center px-5">
     <span class="wordmark"><img :src="scoutMark" width="16" height="16" alt="">Scout</span><button :if="updateState().phase === 'ready'" type="button" class="text-action" @click="chooseSettings('updates'); openSettings()">Update ready</button>
     <span class="footer-status">{{ saving() ? 'Saving...' : category() === 'clipboard' ? '↑↓ Review · ⌘↵ Copy here' : category() === 'github' ? githubViewer() ? '@' + githubViewer().login : 'Public search' : status() }}</span>
@@ -1921,6 +1967,14 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <button type="button" :class="themePreference() === 'dark' ? 'theme-option active' : 'theme-option'" @click="appearance('dark')" :aria-pressed="themePreference() === 'dark'"><span class="dark-preview theme-preview"></span>Dark</button>
     </div>
     <h2 class="mt-5">Theme</h2><p class="help">Colours and type for the palette. Choose a built-in palette or create your own; the appearance above decides which mode you see.</p>
+    <div :if="!themeEditor()" class="theme-presets" role="group" aria-label="Built-in themes">
+      <button :for="(preset, index) in builtInThemes" :key="preset.id" type="button" :class="currentThemeId() === preset.id ? 'theme-preset active' : 'theme-preset'" :aria-pressed="currentThemeId() === preset.id" @click="chooseTheme(preset.id)">
+        <span class="theme-preset-swatch" :style="'background:linear-gradient(135deg,' + preset.theme.light.surface + ' 50%,' + preset.theme.dark.surface + ' 50%)'">
+          <span class="theme-preset-dot" :style="'background:' + preset.theme.dark.accent"></span>
+        </span>
+        <span>{{ preset.theme.name }}</span>
+      </button>
+    </div>
     <div :if="!themeEditor()" class="setting-actions">
       <select aria-label="Theme" :value="currentThemeId()" @change="chooseTheme($event.target.value)">
         <option :for="(preset, index) in builtInThemes" :key="preset.id" :value="preset.id">{{ preset.theme.name }}</option>
@@ -2182,15 +2236,19 @@ nav { height: 40px; border-bottom: 1px solid color-mix(in srgb, var(--line) 58%,
 .section-label > span:last-child { color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .results { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; overflow-anchor: none; padding-bottom: 6px; }
 .result { display: flex; align-items: center; gap: 12px; width: 100%; height: 52px; padding: 7px 12px; border: 1px solid transparent; text-align: left; border-radius: 10px; margin: 0; }
+.result:not(.selected):hover { background: color-mix(in srgb, var(--selected) 40%, transparent); }
 .result.selected { background: color-mix(in srgb, var(--selected) 82%, transparent); border-color: color-mix(in srgb, var(--selected-border) 78%, transparent); box-shadow: var(--glass-selected-shadow); }
 .result.selected .result-title { font-weight: 600; }
 .item-icon { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 9px; background: color-mix(in srgb, var(--icon-surface) 84%, transparent); border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); box-shadow: var(--glass-card-rim); color: color-mix(in srgb, var(--ink) 82%, transparent); flex-shrink: 0; }
 .item-icon > span { width: 18px; height: 18px; }
+.item-icon > .color-swatch { width: 20px; height: 20px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent); box-shadow: inset 0 1px 0 #ffffff33; }
 .result-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; }
 .result-title { font-size: var(--font-size); font-weight: 500; letter-spacing: -.1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-subtitle { color: var(--muted); font-size: calc(var(--font-size) - 2px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .star { color: var(--ink); font-size: 11px; opacity: .78; }
-.return-key { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--surface) 78%, transparent); box-shadow: var(--glass-card-rim); color: var(--ink); font-size: 13px; }
+.return-key, .quick-key { display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; flex: none; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--surface) 78%, transparent); box-shadow: var(--glass-card-rim); color: var(--ink); font-size: 13px; }
+.quick-key { font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+.palette-toast { position: absolute; left: 50%; bottom: 54px; transform: translateX(-50%); z-index: 15; pointer-events: none; padding: 5px 12px; border-radius: 999px; background: var(--accent); color: var(--surface); font-size: 11px; font-weight: 600; box-shadow: 0 6px 20px -6px #00000066; }
 footer { height: 44px; flex-shrink: 0; border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent); background: color-mix(in srgb, var(--footer) 76%, transparent); box-shadow: var(--glass-card-rim); }
 .wordmark { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 12px; font-weight: 650; letter-spacing: -.3px; }
 .footer-status { flex: 1; min-width: 0; color: var(--muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2206,7 +2264,7 @@ footer { height: 44px; flex-shrink: 0; border-top: 1px solid color-mix(in srgb, 
 kbd { font: 10px -apple-system, system-ui; font-weight: 500; color: var(--muted); padding: 2px 5px; border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); border-radius: 4px; background: color-mix(in srgb, var(--key) 82%, transparent); }
 .empty { margin: 35px auto; max-width: 340px; text-align: center; font-size: 16px; color: var(--ink); }
 .empty-detail { color: var(--muted); font-size: 12px; line-height: 1.6; }
-.text-action { color: var(--accent); font-size: 11px; font-weight: 500; }
+.text-action { color: var(--accent); font-size: 11px; font-weight: 500; white-space: nowrap; flex-shrink: 0; }
 .text-action:not(:disabled):hover { text-decoration: underline; }
 .error { margin: 6px 18px; padding: 8px 11px; background: var(--error-bg); color: var(--error-ink); border: 1px solid color-mix(in srgb, var(--error-ink) 24%, transparent); border-radius: 8px; font-size: 12px; }
 .error-banner { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
@@ -2348,6 +2406,12 @@ header input:focus-visible { outline: none; }
 .light-preview { background: var(--preview-light-surface, #ffffff); box-shadow: inset 0 -12px var(--preview-light-selected, #f1f1f4); }
 .dark-preview { background: var(--preview-dark-surface, #0c0c0e); box-shadow: inset 0 -12px var(--preview-dark-selected, #1d1d22); }
 .system-preview { background: linear-gradient(90deg, var(--preview-light-surface, #ffffff) 50%, var(--preview-dark-surface, #0c0c0e) 50%); }
+.theme-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0 4px; }
+.theme-preset { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 6px; border: 1px solid var(--border); border-radius: 8px; font-size: 11px; color: var(--muted); }
+.theme-preset:hover { border-color: var(--selected-border); color: var(--ink); }
+.theme-preset.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--ink); font-weight: 600; }
+.theme-preset-swatch { position: relative; display: block; width: 100%; height: 26px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); }
+.theme-preset-dot { position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border-radius: 50%; border: 1px solid #00000033; }
 .danger-button { font-size: 11px; color: var(--error-ink); border: 1px solid var(--border); border-radius: 5px; padding: 6px 10px; }
 .theme-editor { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .theme-type { display: flex; gap: 12px; }
