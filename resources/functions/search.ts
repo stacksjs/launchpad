@@ -42,6 +42,10 @@ export interface Result {
   confirm?: boolean
   /** Output behavior for saved shell commands (`show`, `copy`, or `silent`). */
   outputMode?: 'show' | 'copy' | 'silent'
+  /** Per-snippet inline expansion keyword (without shared prefix/suffix). */
+  expandKeyword?: string
+  /** Per-snippet inline auto-expansion opt-in (off by default). */
+  autoExpand?: boolean
 }
 
 const titleCollator = new Intl.Collator()

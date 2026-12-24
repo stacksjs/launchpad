@@ -40,6 +40,7 @@ import { formatShortcut, launcherShortcut, normalizeShortcut, shortcutError, sho
 import { largeTypeFontSize, largeTypeText, minLargeTypeSize } from '../functions/large-type'
 import { detailFor, detailOutline, detailStats, parseInline, parseTaskItem } from '../functions/detail'
 import { snippetPlaceholders } from '../functions/snippets'
+import { allowedExpansionPrefixes, buildTriggerToken, defaultSnippetExpansionSettings, readSnippetExpansionSettings, validateExpandKeyword } from '../functions/snippet-expansion'
 import { formatShellOutput, isDestructiveShellCommand, requiresShellConfirmation, shellCommandArgument } from '../functions/shell-commands'
 import type { ShellOutputMode, ShellRunResult } from '../functions/shell-commands'
 import { createWorkflowStep, normalizeWorkflowRow, parseWorkflowFile, runWorkflow, sampleWorkflows, selectionWorkflowResults, serializeWorkflowFile, stepMeta, validateWorkflowDefinition, workflowResults, workflowShortcutHolders, workflowStepCatalog } from '../functions/workflows'
@@ -272,6 +273,10 @@ const shortcutRefused = state([])
 const shortcut = state('')
 const commandConfirm = state(false)
 const commandOutputMode = state<ShellOutputMode>('show')
+const commandExpandKeyword = state('')
+const commandAutoExpand = state(false)
+const expansionSettings = state(defaultSnippetExpansionSettings)
+const expansionStatus = state({ available: true, sandboxed: false, accessibilityGranted: false, enabled: false, activeCount: 0, running: false })
 const shellStatus = state({ available: true, sandboxed: false, enabled: false })
 const shellOutputView = state<{ item: Result, argument: string, result: ShellRunResult } | null>(null)
 const shellRunning = state(false)
@@ -633,7 +638,7 @@ async function reload() {
     batch(() => {
       workflowRows.set(workflows)
       replaceItems([...apps,
-        ...commands.map(row => ({ key: 'command:' + row.id, id: row.id, title: row.title, subtitle: row.kind === 'snippet' ? 'Snippet · Copy text' : row.kind === 'shell' ? `Shell · ${row.content}` : row.content, kind: row.kind, content: row.content, alias: row.alias, shortcut: row.shortcut || '', confirm: Boolean(row.confirm), outputMode: (row.outputMode ?? row.output_mode ?? 'show') as ShellOutputMode })),
+        ...commands.map(row => ({ key: 'command:' + row.id, id: row.id, title: row.title, subtitle: row.kind === 'snippet' ? (Boolean(row.autoExpand ?? row.auto_expand) && (row.expandKeyword ?? row.expand_keyword) ? `Snippet · Expands ${buildTriggerToken(String(row.expandKeyword ?? row.expand_keyword), expansionSettings()) || String(row.expandKeyword ?? row.expand_keyword)}` : 'Snippet · Copy text') : row.kind === 'shell' ? `Shell · ${row.content}` : row.content, kind: row.kind, content: row.content, alias: row.alias, shortcut: row.shortcut || '', confirm: Boolean(row.confirm), outputMode: (row.outputMode ?? row.output_mode ?? 'show') as ShellOutputMode, expandKeyword: String(row.expandKeyword ?? row.expand_keyword ?? ''), autoExpand: Boolean(row.autoExpand ?? row.auto_expand) })),
         ...workflowResults(workflows),
         ...(historyAllowed && historyRevision === historyReadRevision && historyQueue.current(historyToken) ? clipboardResults(history.map(clipboardResult)) : items().filter(item => item.kind === 'clipboard')),
         ...bookmarks,
@@ -1331,7 +1336,34 @@ async function toggleShellCommands(enabled: boolean) {
   }
   catch (reason) { fail(reason) }
 }
-effect(() => { if (preferencesReady()) void refreshShellStatus() })
+async function refreshSnippetExpansion() {
+  try {
+    const data = await api('snippet-expansion/status')
+    if (data) {
+      expansionStatus.set({
+        available: Boolean(data.available),
+        sandboxed: Boolean(data.sandboxed),
+        accessibilityGranted: Boolean(data.accessibilityGranted),
+        enabled: Boolean(data.enabled),
+        activeCount: Number(data.activeCount ?? 0),
+        running: Boolean(data.running),
+      })
+      expansionSettings.set(readSnippetExpansionSettings(JSON.stringify({ enabled: data.enabled, prefix: data.prefix, suffix: data.suffix })))
+    }
+  }
+  catch { /* keep default off */ }
+}
+async function saveSnippetExpansion(patch: Partial<{ enabled: boolean, prefix: string, suffix: string }>) {
+  try {
+    const next = readSnippetExpansionSettings(JSON.stringify({ ...expansionSettings(), ...patch }))
+    await preference('snippetExpansion', JSON.stringify(next))
+    expansionSettings.set(next)
+    await api('snippet-expansion/sync', 'POST')
+    await refreshSnippetExpansion()
+  }
+  catch (reason) { fail(reason) }
+}
+effect(() => { if (preferencesReady()) { void refreshShellStatus(); void refreshSnippetExpansion() } })
 function toggleBookmarkBrowser(id, enabled) {
   const chosen = searchSettings().bookmarks.filter(value => value !== id)
   void saveSearch({ bookmarks: enabled ? [...chosen, id] : chosen })
@@ -2267,6 +2299,8 @@ function newCommand() {
   shortcut.set('')
   commandConfirm.set(false)
   commandOutputMode.set('show')
+  commandExpandKeyword.set('')
+  commandAutoExpand.set(false)
   editor.set(true)
   clearError()
   void nextTick(() => commandTitle.current?.focus())
@@ -2315,6 +2349,8 @@ function editCommand() {
   shortcut.set(item.shortcut || '')
   commandConfirm.set(Boolean(item.confirm))
   commandOutputMode.set(item.outputMode || 'show')
+  commandExpandKeyword.set(item.expandKeyword || '')
+  commandAutoExpand.set(Boolean(item.autoExpand))
   editor.set(true)
   clearError()
   void nextTick(() => commandTitle.current?.focus())
@@ -2343,6 +2379,11 @@ async function saveCommand() {
     if (kind() === 'quicklink') quicklinkUrl(text, '')
     if (kind() === 'shell' && (!shellStatus().available || !shellStatus().enabled))
       throw new Error('Enable custom shell commands in Settings before saving a shell command.')
+    const expandKw = kind() === 'snippet' ? validateExpandKeyword(commandExpandKeyword()) : ''
+    if (kind() === 'snippet' && expandKw === null)
+      throw new Error('Expansion keywords may use letters, numbers, dots, underscores, or hyphens (no spaces).')
+    if (kind() === 'snippet' && commandAutoExpand() && !expandKw)
+      throw new Error('Enter a short keyword to enable inline expansion for this snippet.')
     const chosen = shortcut().trim()
     if (chosen) {
       const problem = shortcutError(chosen, savedCommands(), editId())
@@ -2356,6 +2397,8 @@ async function saveCommand() {
       shortcut: chosen ? normalizeShortcut(chosen) : '',
       confirm: kind() === 'shell' ? (commandConfirm() || isDestructiveShellCommand(text)) : false,
       outputMode: kind() === 'shell' ? commandOutputMode() : 'show',
+      expandKeyword: kind() === 'snippet' ? (expandKw || '') : '',
+      autoExpand: kind() === 'snippet' ? Boolean(commandAutoExpand() && expandKw) : false,
     }
     await api('commands' + (editId() === null ? '' : '/' + editId()), editId() === null ? 'POST' : 'PATCH', payload)
     if (editId() === null) track('command_created', { kind: kind() })
@@ -3028,6 +3071,22 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <p class="help">Downloads the European Central Bank's reference rates about once a day from api.frankfurter.dev. The request carries no search text. Off until you turn it on. Units and temperatures always work offline.</p>
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().paste" @change="saveSearch({ paste: $event.target.checked })"> Paste snippets into the app you were using</label>
         <p class="help">Snippets are always copied. This also types Command V into the previous app, which needs the Accessibility permission. Snippets can use {date}, {time}, {datetime}, {weekday}, {month}, {day}, {year}, {iso}, {timestamp}, {uuid} and {clipboard}.</p>
+        <h2 class="mt-5">Inline snippet expansion (Direct download only)</h2>
+        <label class="toggle-row"><input type="checkbox" role="switch" :disabled="!expansionStatus().available" :checked="expansionSettings().enabled" @change="saveSnippetExpansion({ enabled: $event.target.checked })"> Expand snippet keywords as you type in any app</label>
+        <p class="help">{{ expansionStatus().sandboxed ? 'Unavailable in sandboxed Mac App Store builds.' : 'Off until chosen, both globally and per snippet. Nothing you type is ever recorded, logged, or stored — matching happens strictly in memory against your enabled snippet keywords using the Accessibility permission.' }}</p>
+        <div :if="expansionStatus().available" class="flex gap-3 items-center mt-2">
+          <label for="expand-prefix">Prefix</label>
+          <select id="expand-prefix" :value="expansionSettings().prefix" @change="saveSnippetExpansion({ prefix: $event.target.value })">
+            <option :for="p in allowedExpansionPrefixes" :key="p || 'none'" :value="p">{{ p || 'None (requires suffix)' }}</option>
+          </select>
+          <label for="expand-suffix">Suffix</label>
+          <select id="expand-suffix" :value="expansionSettings().suffix" @change="saveSnippetExpansion({ suffix: $event.target.value })">
+            <option value="">None</option>
+            <option value=" ">Space</option>
+            <option value=";">;</option>
+          </select>
+        </div>
+        <p :if="expansionStatus().available" class="mt-2 help">{{ expansionStatus().accessibilityGranted ? 'Accessibility granted' : 'Accessibility permission required' }} · {{ plural(expansionStatus().activeCount, 'active snippet') }}</p>
         <h2 class="mt-5">Shell commands (Direct download only)</h2>
         <label class="toggle-row"><input type="checkbox" role="switch" :disabled="!shellStatus().available" :checked="shellStatus().enabled" @change="toggleShellCommands($event.target.checked)"> Allow saved shell commands</label>
         <p class="help">{{ shellStatus().sandboxed ? 'Unavailable in sandboxed Mac App Store builds.' : 'Off by default. Only saved, reviewed commands can run; {query} arguments are POSIX single-quoted and destructive commands ask before running.' }}</p>
@@ -3378,6 +3437,11 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <p :if="snippetPreview()" class="help quicklink-preview">Preview: {{ snippetPreview() }}</p>
       <div :if="kind() === 'snippet'" class="placeholder-chips" role="group" aria-label="Snippet placeholders">
         <button :for="(token, index) in snippetPlaceholders" :key="token" type="button" class="placeholder-chip" @click="insertPlaceholder(token)">{{ '{' + token + '}' }}</button>
+      </div>
+      <div :if="kind() === 'snippet'" class="mt-3">
+        <label class="toggle-row"><input type="checkbox" role="switch" :checked="commandAutoExpand()" @change="commandAutoExpand.set($event.target.checked)"> Expand inline as you type (opt-in)</label>
+        <input :if="commandAutoExpand()" class="mt-2" x-model="commandExpandKeyword" maxlength="40" placeholder="Short keyword e.g. addr or sig" spellcheck="false">
+        <p :if="commandAutoExpand()" class="help">Typed trigger: {{ buildTriggerToken(commandExpandKeyword(), expansionSettings()) || 'Enter a keyword without spaces' }} · Nothing typed is recorded or logged.</p>
       </div>
       <label for="command-alias">Search alias <span class="muted">(optional)</span></label>
       <input id="command-alias" x-model="alias" maxlength="40" placeholder="A short name to find this faster">

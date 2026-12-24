@@ -16,6 +16,7 @@ import { createFilesApi, createFileSearch } from './files'
 import { createFolderIndexer, createSearchFoldersApi } from './search-folders'
 import { createFileActionsApi } from './file-actions'
 import { createShellCommandsApi } from './shell-commands'
+import { createSnippetExpander } from './snippet-expander'
 import { createDictionaryApi } from './dictionary'
 import { createYearReviewImageApi } from './clipboard-image'
 import { createPasswordsApi } from './passwords'
@@ -92,6 +93,7 @@ const fileActionsApi = createFileActionsApi({
   allowedRoots: async () => (await folderIndexer.stats()).activeRoots,
 })
 const shellCommandsApi = createShellCommandsApi()
+const snippetExpander = createSnippetExpander()
 const filesApi = createFilesApi(createFileSearch(), {
   indexedSearch: (query, limit) => folderIndexer.search(query, limit),
   folderStats: () => folderIndexer.stats(),
@@ -114,6 +116,7 @@ export const shutdown = async () => {
   clearTimeout(folderWarmupTimer)
   clearInterval(updateTimer)
   folderIndexer.cancel()
+  snippetExpander.stop()
   installedApplications.close()
   try { await stopActivity() }
   finally {
@@ -163,6 +166,8 @@ export default async function handle(request: Request): Promise<Response | null>
   if (fileActions) return fileActions
   const shellCommands = await shellCommandsApi(request)
   if (shellCommands) return shellCommands
+  const snippetExpansion = await snippetExpander.handleRequest(request)
+  if (snippetExpansion) return snippetExpansion
   const files = await filesApi(request)
   if (files) return files
   const dictionary = await dictionaryApi(request)
@@ -178,6 +183,7 @@ export default async function handle(request: Request): Promise<Response | null>
   const activity = await activityApi(request)
   if (activity) return activity
   const response = await modelApi(request)
+  if (pathname.startsWith('/api/commands') && ['POST', 'PATCH', 'DELETE'].includes(request.method) && response?.ok) void snippetExpander.sync().catch(() => {})
   if (pathname.startsWith('/api/search-folders') && ['POST', 'PATCH', 'DELETE'].includes(request.method) && response?.ok) void folderIndexer.reindex().catch(() => {})
   if (pathname === '/api/clipboard-entries' && request.method === 'POST' && response?.ok) await pruneClipboardHistory(undefined, Date.now(), clipboardMediaDir)
   const deletedClipboard = request.method === 'DELETE' && response?.ok ? /^\/api\/clipboard-entries\/(\d+)$/.exec(pathname) : null

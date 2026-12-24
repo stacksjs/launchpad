@@ -32,6 +32,8 @@ Full text preview (`Command + Y`) renders standalone Markdown image links over H
 
 Pasting a snippet into another app is off until you enable it. It copies the snippet and sends the Command V keystroke to the app that was in front, which needs the Accessibility permission. Snippet placeholders read the clipboard only when a snippet contains `{clipboard}`.
 
+Inline snippet expansion (direct-download builds only) is off by default both globally and per snippet. When explicitly enabled with macOS Accessibility permission, Scout matches a small volatile in-memory buffer (at most 64 characters, cleared on Return, Escape, Tab, or arrow keys) solely against your enabled snippet keywords using your chosen prefix or suffix. Nothing you type is ever recorded, logged, stored, or sent anywhere.
+
 ## Exchange rates and web searches
 
 Currency conversion is off until you enable exchange rates in Settings. Once on, Scout downloads the European Central Bank's published reference rates about once a day from api.frankfurter.dev. The request contains no search text and no identifier beyond what any web request reveals, such as your IP address, which that service receives. The rates are stored locally. Unit and temperature conversions never use the network.

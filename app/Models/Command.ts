@@ -14,5 +14,8 @@ export default defineModel({
     // Shell-command options: require confirmation before execution and choose how output is presented.
     confirm: { fillable: true, default: false, validation: { rule: schema.boolean() } },
     outputMode: { fillable: true, default: 'show', validation: { rule: schema.enum(['show', 'copy', 'silent']) } },
+    // Inline snippet expansion (opt-in per snippet + opt-in globally).
+    expandKeyword: { fillable: true, default: '', validation: { rule: schema.string().max(40) } },
+    autoExpand: { fillable: true, default: false, validation: { rule: schema.boolean() } },
   },
 } as const)
