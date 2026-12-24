@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { bangSearchResult, baseConversionResult, colorResults, contrastResult, cronResult, directPathResult, directUrlResult, instantResults, jsonResults, jwtResult, textAndTimeResults, utilityResults } from '../resources/functions/instant'
+import { bangSearchResult, baseConversionResult, chmodResult, cidrResult, colorResults, contrastResult, cronResult, directPathResult, directUrlResult, durationResult, httpStatusResult, instantResults, jsonResults, jwtResult, romanResult, textAndTimeResults, utilityResults } from '../resources/functions/instant'
 
 test('hex, rgb and hsl colors convert accurately and carry a live hex swatch', () => {
   const fromHex = colorResults('#ff3b30')
@@ -138,4 +138,32 @@ test('bang searches, WCAG contrast, JWT decode, JSON format/minify, and cron exp
   expect(cronResult('cron 0 9 * * 1-5')?.title).toBe('At 09:00 · on Mon–Fri')
   expect(cronResult('cron 30 14 1 * *')?.title).toBe('At 14:30 · on day 1')
   expect(instantResults('!g bun')[0]?.content).toBe('https://www.google.com/search?q=bun')
+})
+
+test('HTTP status, chmod, CIDR, hex-alpha colors, roman numerals and compound durations work offline', () => {
+  expect(httpStatusResult('http 429')).toMatchObject({ title: '429 Too Many Requests', content: '429 Too Many Requests' })
+  expect(httpStatusResult('status 204')?.title).toBe('204 No Content')
+  expect(httpStatusResult('http 999')).toBeNull()
+
+  expect(chmodResult('chmod 755')).toMatchObject({ title: 'rwxr-xr-x (0755)', content: 'rwxr-xr-x' })
+  expect(chmodResult('chmod rwxr-xr-x')).toMatchObject({ title: 'chmod 755 (rwxr-xr-x)', content: '755' })
+  expect(chmodResult('chmod 999')).toBeNull()
+
+  const subnet = cidrResult('192.168.1.0/24')
+  expect(subnet?.title).toBe('192.168.1.1 – 192.168.1.254 (254 hosts)')
+  expect(subnet?.subtitle).toContain('Mask 255.255.255.0')
+  expect(cidrResult('cidr 10.0.0.1/32')?.title).toBe('10.0.0.1 – 10.0.0.1 (1 host)')
+  expect(cidrResult('999.0.0.1/24')).toBeNull()
+
+  const alphaHex = colorResults('#0c0c0ecc')
+  expect(alphaHex[0]?.content).toBe('rgba(12, 12, 14, 0.8)')
+  expect(alphaHex[0]?.color).toBe('#0c0c0ecc')
+
+  expect(romanResult('roman 2026')?.content).toBe('MMXXVI')
+  expect(romanResult('roman MMXXVI')?.content).toBe('2026')
+  expect(romanResult('roman 4000')).toBeNull()
+
+  expect(durationResult('2h 30m in min')?.content).toBe('150')
+  expect(durationResult('1h 30m 15s')?.content).toBe('5415')
+  expect(instantResults('http 418')[0]?.title).toBe('418 I\'m a Teapot')
 })

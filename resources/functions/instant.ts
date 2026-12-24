@@ -57,7 +57,7 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   return [clampByte((r + m) * 255), clampByte((g + m) * 255), clampByte((b + m) * 255)]
 }
 
-/** Parse #rgb, #rrggbb, rgb(r,g,b), or hsl(h,s%,l%) into live-swatch color conversion rows. */
+/** Parse #rgb, #rrggbb, #rrggbbaa, rgb(r,g,b), or hsl(h,s%,l%) into live-swatch color conversion rows. */
 export function colorResults(raw: string): Result[] {
   const text = raw.trim()
   if (!text || text.length > 48) return []
@@ -65,14 +65,17 @@ export function colorResults(raw: string): Result[] {
   let r = 0
   let g = 0
   let b = 0
+  let alpha: number | null = null
 
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text)
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(text)
   if (hex) {
     source = 'hex'
-    const digits = hex[1]!.length === 3 ? hex[1]!.split('').map(c => c + c).join('') : hex[1]!
+    const rawHex = hex[1]!
+    const digits = rawHex.length === 3 ? rawHex.split('').map(c => c + c).join('') : rawHex
     r = Number.parseInt(digits.slice(0, 2), 16)
     g = Number.parseInt(digits.slice(2, 4), 16)
     b = Number.parseInt(digits.slice(4, 6), 16)
+    if (digits.length === 8) alpha = Math.round((Number.parseInt(digits.slice(6, 8), 16) / 255) * 1000) / 1000
   }
   else {
     const rgb = /^rgba?\(\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*\)$/i.exec(text)
@@ -97,21 +100,22 @@ export function colorResults(raw: string): Result[] {
   }
   if (!source) return []
   const hexValue = rgbToHex(r, g, b)
-  const rgbValue = `rgb(${r}, ${g}, ${b})`
+  const swatchValue = alpha !== null ? text.toLowerCase() : hexValue
+  const rgbValue = alpha !== null ? `rgba(${r}, ${g}, ${b}, ${alpha})` : `rgb(${r}, ${g}, ${b})`
   const [h, s, l] = rgbToHsl(r, g, b)
-  const hslValue = `hsl(${h}, ${s}%, ${l}%)`
+  const hslValue = alpha !== null ? `hsla(${h}, ${s}%, ${l}%, ${alpha})` : `hsl(${h}, ${s}%, ${l}%)`
   const entries: { key: string, value: string, label: string }[] = source === 'hex'
-    ? [{ key: 'rgb', value: rgbValue, label: 'RGB' }, { key: 'hsl', value: hslValue, label: 'HSL' }]
+    ? [{ key: 'rgb', value: rgbValue, label: alpha !== null ? 'RGBA' : 'RGB' }, { key: 'hsl', value: hslValue, label: alpha !== null ? 'HSLA' : 'HSL' }]
     : source === 'rgb'
       ? [{ key: 'hex', value: hexValue, label: 'HEX' }, { key: 'hsl', value: hslValue, label: 'HSL' }]
       : [{ key: 'hex', value: hexValue, label: 'HEX' }, { key: 'rgb', value: rgbValue, label: 'RGB' }]
   return entries.map(entry => ({
-    key: `color:${entry.key}:${hexValue}`,
+    key: `color:${entry.key}:${swatchValue}`,
     title: entry.value,
-    subtitle: `Color · ${entry.label} (${hexValue}) · Copy result`,
+    subtitle: `Color · ${entry.label} (${swatchValue}) · Copy result`,
     kind: 'calculator',
     content: entry.value,
-    color: hexValue,
+    color: swatchValue,
   }))
 }
 
@@ -663,10 +667,244 @@ export function textAndTimeResults(raw: string, options: InstantOptions = {}): R
   return []
 }
 
-/** Instant answers evaluated locally on every query before web fallback: bangs, colors, contrast, JWT, JSON, cron, bases, timestamps, UUIDs, world clock, codecs, URLs, and paths. */
+const httpStatusCodes: Record<number, [name: string, detail: string]> = {
+  100: ['Continue', 'Initial request headers received; continue sending body'],
+  101: ['Switching Protocols', 'Server accepted protocol upgrade request'],
+  103: ['Early Hints', 'Preload links before final response headers'],
+  200: ['OK', 'Request succeeded'],
+  201: ['Created', 'Request succeeded and created a new resource'],
+  202: ['Accepted', 'Request accepted for asynchronous processing'],
+  204: ['No Content', 'Succeeded with no response body'],
+  206: ['Partial Content', 'Serving requested byte range'],
+  301: ['Moved Permanently', 'Resource permanently moved to Location header'],
+  302: ['Found', 'Temporary redirect to Location header'],
+  303: ['See Other', 'Redirect to another URI using GET'],
+  304: ['Not Modified', 'Cached representation is still fresh'],
+  307: ['Temporary Redirect', 'Temporary redirect preserving HTTP method'],
+  308: ['Permanent Redirect', 'Permanent redirect preserving HTTP method'],
+  400: ['Bad Request', 'Malformed syntax or invalid parameters'],
+  401: ['Unauthorized', 'Authentication required or credentials invalid'],
+  402: ['Payment Required', 'Payment or active subscription required'],
+  403: ['Forbidden', 'Authenticated but not permitted to access resource'],
+  404: ['Not Found', 'Requested resource does not exist'],
+  405: ['Method Not Allowed', 'HTTP method is not supported on this resource'],
+  406: ['Not Acceptable', 'No representation matches Accept headers'],
+  408: ['Request Timeout', 'Server timed out waiting for client request'],
+  409: ['Conflict', 'Request conflicts with current resource state'],
+  410: ['Gone', 'Resource was permanently removed'],
+  412: ['Precondition Failed', 'Conditional header check failed'],
+  413: ['Content Too Large', 'Request body exceeds server limit'],
+  415: ['Unsupported Media Type', 'Request Content-Type is not supported'],
+  418: ['I\'m a Teapot', 'RFC 2324 teapot refusal'],
+  422: ['Unprocessable Content', 'Syntax valid, but semantic validation failed'],
+  425: ['Too Early', 'Refused to risk replaying early TLS data'],
+  426: ['Upgrade Required', 'Client must switch to a newer protocol'],
+  429: ['Too Many Requests', 'Rate limit exceeded — slow down requests'],
+  451: ['Unavailable For Legal Reasons', 'Blocked due to legal demand'],
+  500: ['Internal Server Error', 'Unexpected server failure'],
+  501: ['Not Implemented', 'Server does not support requested functionality'],
+  502: ['Bad Gateway', 'Invalid response received from upstream server'],
+  503: ['Service Unavailable', 'Server overloaded or down for maintenance'],
+  504: ['Gateway Timeout', 'Upstream server did not respond in time'],
+}
+
+/** Offline HTTP status code reference ("http 429", "status 204"). */
+export function httpStatusResult(raw: string): Result | null {
+  const match = /^(?:http|status)\s+(\d{3})$/i.exec(raw.trim())
+  if (!match) return null
+  const code = Number(match[1])
+  const info = Object.hasOwn(httpStatusCodes, code) ? httpStatusCodes[code] : undefined
+  if (!info) return null
+  return {
+    key: `instant:http:${code}`,
+    title: `${code} ${info[0]}`,
+    subtitle: `HTTP status · ${info[1]} · Copy`,
+    kind: 'calculator',
+    content: `${code} ${info[0]}`,
+  }
+}
+
+const chmodTriplet = (digit: number) => `${digit & 4 ? 'r' : '-'}${digit & 2 ? 'w' : '-'}${digit & 1 ? 'x' : '-'}`
+const parseTriplet = (triplet: string) => (triplet[0] === 'r' ? 4 : 0) + (triplet[1] === 'w' ? 2 : 0) + (triplet[2] === 'x' ? 1 : 0)
+
+/** Unix chmod calculator ("chmod 755", "chmod 0644", "chmod rwxr-xr-x"). */
+export function chmodResult(raw: string): Result | null {
+  const text = raw.trim()
+  const octal = /^chmod\s+0?([0-7]{3})$/i.exec(text)
+  if (octal) {
+    const digits = octal[1]!
+    const owner = chmodTriplet(Number(digits[0]))
+    const group = chmodTriplet(Number(digits[1]))
+    const other = chmodTriplet(Number(digits[2]))
+    const symbolic = `${owner}${group}${other}`
+    return {
+      key: `instant:chmod:${digits}`,
+      title: `${symbolic} (0${digits})`,
+      subtitle: `chmod · Owner: ${owner} · Group: ${group} · Other: ${other} · Copy`,
+      kind: 'calculator',
+      content: symbolic,
+    }
+  }
+  const sym = /^chmod\s+([r-][w-][x-][r-][w-][x-][r-][w-][x-])$/i.exec(text)
+  if (sym) {
+    const s = sym[1]!.toLowerCase()
+    const u = parseTriplet(s.slice(0, 3))
+    const g = parseTriplet(s.slice(3, 6))
+    const o = parseTriplet(s.slice(6, 9))
+    const code = `${u}${g}${o}`
+    return {
+      key: `instant:chmod:${s}`,
+      title: `chmod ${code} (${s})`,
+      subtitle: `chmod · Owner: ${s.slice(0, 3)} · Group: ${s.slice(3, 6)} · Other: ${s.slice(6, 9)} · Copy octal`,
+      kind: 'calculator',
+      content: code,
+    }
+  }
+  return null
+}
+
+function ipToUint32(ip: string): number | null {
+  const parts = ip.split('.')
+  if (parts.length !== 4) return null
+  let value = 0
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null
+    const octet = Number(part)
+    if (octet < 0 || octet > 255) return null
+    value = ((value << 8) | octet) >>> 0
+  }
+  return value
+}
+
+function uint32ToIp(value: number): string {
+  return [(value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255].join('.')
+}
+
+/** IPv4 CIDR subnet calculator ("cidr 192.168.1.0/24" or "10.0.0.0/16"). */
+export function cidrResult(raw: string): Result | null {
+  const match = /^(?:cidr\s+)?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\/(\d{1,2})$/i.exec(raw.trim())
+  if (!match) return null
+  const ip = ipToUint32(match[1]!)
+  const prefix = Number(match[2])
+  if (ip === null || prefix < 0 || prefix > 32) return null
+  const mask = prefix === 0 ? 0 : (0xFFFF_FFFF << (32 - prefix)) >>> 0
+  const network = (ip & mask) >>> 0
+  const broadcast = (network | (~mask >>> 0)) >>> 0
+  const total = 2 ** (32 - prefix)
+  const usable = prefix === 32 ? 1 : prefix === 31 ? 2 : Math.max(0, total - 2)
+  const first = prefix >= 31 ? network : (network + 1) >>> 0
+  const last = prefix >= 31 ? broadcast : (broadcast - 1) >>> 0
+  const range = `${uint32ToIp(first)} – ${uint32ToIp(last)}`
+  return {
+    key: `instant:cidr:${uint32ToIp(network)}/${prefix}`,
+    title: `${range} (${usable.toLocaleString()} ${usable === 1 ? 'host' : 'hosts'})`,
+    subtitle: `CIDR ${uint32ToIp(network)}/${prefix} · Mask ${uint32ToIp(mask)} · Broadcast ${uint32ToIp(broadcast)} · Copy range`,
+    kind: 'calculator',
+    content: range,
+  }
+}
+
+const romanTable: readonly [number, string][] = [
+  [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+  [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
+]
+const romanValues: Record<string, number> = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 }
+
+/** Roman numeral converter ("roman 2026" -> "MMXXVI", "roman MMXXVI" -> "2026"). */
+export function romanResult(raw: string): Result | null {
+  const match = /^roman\s+(\d{1,4}|[ivxlcdm]+)$/i.exec(raw.trim())
+  if (!match) return null
+  const token = match[1]!
+  if (/^\d+$/.test(token)) {
+    let n = Number(token)
+    if (n < 1 || n > 3999) return null
+    let out = ''
+    for (const [val, sym] of romanTable) {
+      while (n >= val) {
+        out += sym
+        n -= val
+      }
+    }
+    return { key: `instant:roman:${token}`, title: `${token} = ${out}`, subtitle: 'Roman numeral · Copy result', kind: 'calculator', content: out }
+  }
+  const upper = token.toUpperCase()
+  let total = 0
+  for (let i = 0; i < upper.length; i++) {
+    const cur = romanValues[upper[i]!]!
+    const next = i + 1 < upper.length ? romanValues[upper[i + 1]!]! : 0
+    total += cur < next ? -cur : cur
+  }
+  if (total < 1 || total > 3999) return null
+  return { key: `instant:roman:${upper}`, title: `${upper} = ${total}`, subtitle: 'Roman numeral · Copy decimal', kind: 'calculator', content: String(total) }
+}
+
+const durationUnits: Record<string, { seconds: number, label: string }> = {
+  s: { seconds: 1, label: 's' },
+  sec: { seconds: 1, label: 's' },
+  secs: { seconds: 1, label: 's' },
+  seconds: { seconds: 1, label: 's' },
+  m: { seconds: 60, label: 'min' },
+  min: { seconds: 60, label: 'min' },
+  mins: { seconds: 60, label: 'min' },
+  minutes: { seconds: 60, label: 'min' },
+  h: { seconds: 3600, label: 'h' },
+  hr: { seconds: 3600, label: 'h' },
+  hrs: { seconds: 3600, label: 'h' },
+  hours: { seconds: 3600, label: 'h' },
+  d: { seconds: 86400, label: 'd' },
+  days: { seconds: 86400, label: 'd' },
+}
+
+/** Compound duration math ("2h 30m in min", "1h 45m 30s"). */
+export function durationResult(raw: string): Result | null {
+  const text = raw.trim()
+  const parts = /^((?:\d+(?:\.\d+)?\s*(?:d|days?|h|hrs?|hours?|m|mins?|minutes?|s|secs?|seconds?)\s*){2,})(?:(?:in|to|as)\s+([a-z]+))?$/i.exec(text)
+  if (!parts) return null
+  let totalSeconds = 0
+  for (const segment of parts[1]!.matchAll(/(\d+(?:\.\d+)?)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)/gi)) {
+    const amount = Number(segment[1])
+    const unitKey = segment[2]!.toLowerCase().replace(/^(day|hour|minute|second)$/, '$1s')
+    const unit = durationUnits[unitKey]
+    if (!unit || !Number.isFinite(amount)) return null
+    totalSeconds += amount * unit.seconds
+  }
+  const targetRaw = parts[2]?.toLowerCase().replace(/^(day|hour|minute|second)$/, '$1s')
+  const target = targetRaw ? durationUnits[targetRaw] : undefined
+  if (parts[2] && !target) return null
+  if (target) {
+    const converted = Number((totalSeconds / target.seconds).toPrecision(10))
+    return {
+      key: `instant:dur:${totalSeconds}:${target.label}`,
+      title: `${parts[1]!.trim()} = ${converted} ${target.label}`,
+      subtitle: `Duration · ${totalSeconds.toLocaleString()} s total · Copy result`,
+      kind: 'calculator',
+      content: String(converted),
+    }
+  }
+  const mins = Number((totalSeconds / 60).toPrecision(8))
+  return {
+    key: `instant:dur:${totalSeconds}`,
+    title: `${totalSeconds.toLocaleString()} s (${mins} min)`,
+    subtitle: `Duration · ${parts[1]!.trim()} · Copy total seconds`,
+    kind: 'calculator',
+    content: String(totalSeconds),
+  }
+}
+
+/** Instant answers evaluated locally on every query before web fallback: bangs, colors, contrast, JWT, JSON, cron, HTTP, chmod, CIDR, roman, durations, bases, timestamps, UUIDs, world clock, codecs, URLs, and paths. */
 export function instantResults(query: string, options: InstantOptions = {}): Result[] {
   const bang = bangSearchResult(query)
   if (bang) return [bang]
+  const http = httpStatusResult(query)
+  if (http) return [http]
+  const chmod = chmodResult(query)
+  if (chmod) return [chmod]
+  const cidr = cidrResult(query)
+  if (cidr) return [cidr]
+  const roman = romanResult(query)
+  if (roman) return [roman]
+  const duration = durationResult(query)
+  if (duration) return [duration]
   const contrast = contrastResult(query)
   if (contrast) return [contrast]
   const colors = colorResults(query)
