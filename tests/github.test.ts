@@ -67,7 +67,7 @@ test('repository results format star counts alongside descriptions and skip inva
   try {
     const rows = await githubResults('repositories', 'launchpad', '')
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ title: 'stacksjs/launchpad', subtitle: '1.3k ★ · Mac launcher' })
+    expect(rows[0]).toMatchObject({ title: 'stacksjs/launchpad', subtitle: '1.3k ★ · Mac launcher', detail: 'https://github.com/stacksjs/launchpad' })
   }
   finally { globalThis.fetch = fetcher }
 })

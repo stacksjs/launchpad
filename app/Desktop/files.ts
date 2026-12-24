@@ -28,7 +28,7 @@ export function isIndexable(path: string, home = homedir()): boolean {
   const relative = path.slice(home.length + 1)
   const parts = relative.split(sep).filter(Boolean)
   if (!parts.length) return false
-  if (parts.some(part => part.startsWith('.') || part === 'node_modules' || part === '__pycache__')) return false
+  if (parts.some(part => part.startsWith('.') || part === 'node_modules' || part === '__pycache__' || part === 'Pods' || part === 'zig-cache')) return false
   if (parts[0] === 'Library') return false
   const last = parts.at(-1)!.toLocaleLowerCase()
   if (last.endsWith('.app')) return false
@@ -36,13 +36,13 @@ export function isIndexable(path: string, home = homedir()): boolean {
 }
 
 export function nameScore(name: string, words: readonly string[], query: string): number {
-  const full = name.toLocaleLowerCase()
+  const full = normalizeSearchText(name)
   const stem = basename(full, extname(full))
-  const wanted = query.trim().toLocaleLowerCase()
+  const wanted = normalizeSearchText(query.trim())
   if (full === wanted || stem === wanted) return 5
   if (full.startsWith(wanted)) return 4
   const tokens = full.split(/[\s._()[\]-]+/)
-  if (words.every(word => tokens.some(token => token.startsWith(word.toLocaleLowerCase())))) return 3
+  if (words.every(word => tokens.some(token => token.startsWith(normalizeSearchText(word))))) return 3
   return 2
 }
 

@@ -121,9 +121,9 @@ export function actionLabelFor(kind: string | undefined): string {
 
 export interface SecondaryAction { reveal: boolean, copy: string }
 
-/** Command Return reveals a file in Finder; Shift Command C copies its path, email address or phone number. */
+/** Command Return reveals a file in Finder; Shift Command C copies its path, URL, email address or phone number. */
 export function secondaryActions(item: Pick<Result, 'kind' | 'content' | 'detail'> | undefined): SecondaryAction {
-  return { reveal: item?.kind === 'file', copy: item?.kind === 'file' ? item.content : item?.kind === 'contact' || item?.kind === 'bookmark' ? item.detail ?? '' : '' }
+  return { reveal: item?.kind === 'file', copy: item?.kind === 'file' ? item.content : item?.kind === 'contact' || item?.kind === 'bookmark' || item?.kind === 'github' ? item.detail ?? '' : '' }
 }
 
 export interface FileRow { path: string, name: string, folder: string, directory: boolean }

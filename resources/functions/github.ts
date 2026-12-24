@@ -91,9 +91,11 @@ async function loadGitHubResults(view: GitHubView, query: string, repository: st
     const data = await searchGitHubRepositories(query.trim() || scope || 'stars:>100', options(signal))
     return data.items.flatMap((repo) => {
       try {
+        const href = githubWebUrl(repo.html_url, '')
         const stars = formatStars(repo.stargazers_count)
-        const subtitle = [stars, repo.description].filter(Boolean).join(' · ')
-        return [{ key: `github:repo:${repo.id}`, title: repo.full_name, subtitle: subtitle || 'GitHub repository', kind: 'github', content: githubWebUrl(repo.html_url, '') }]
+        const lang = (repo as { language?: string | null }).language || ''
+        const subtitle = [stars, lang, repo.description].filter(Boolean).join(' · ')
+        return [{ key: `github:repo:${repo.id}`, title: repo.full_name, subtitle: subtitle || 'GitHub repository', kind: 'github', content: href, detail: href }]
       }
       catch { return [] }
     })
@@ -102,7 +104,8 @@ async function loadGitHubResults(view: GitHubView, query: string, repository: st
     const data = await fetchGitHubNotifications(options(signal))
     return filterNotifications(data, query).flatMap((item) => {
       try {
-        return [{ key: `github:notification:${item.id}`, title: item.subject.title, subtitle: `${item.repository.full_name} · ${item.reason}`, kind: 'github', content: githubWebUrl(item.subject.url || '', item.repository.html_url) }]
+        const href = githubWebUrl(item.subject.url || '', item.repository.html_url)
+        return [{ key: `github:notification:${item.id}`, title: item.subject.title, subtitle: `${item.repository.full_name} · ${item.reason}`, kind: 'github', content: href, detail: href }]
       }
       catch { return [] }
     })
@@ -112,7 +115,8 @@ async function loadGitHubResults(view: GitHubView, query: string, repository: st
   const data = await searchGitHubIssues(issueSearchQuery(scope, personal, query), kind, options(signal))
   return data.items.flatMap((item) => {
     try {
-      return [{ key: `github:issue:${item.id}`, title: item.title, subtitle: `${kind === 'pr' ? 'Pull request' : 'Issue'} #${item.number} · ${item.state} · ${item.user.login}`, kind: 'github', content: githubWebUrl(item.html_url, '') }]
+      const href = githubWebUrl(item.html_url, '')
+      return [{ key: `github:issue:${item.id}`, title: item.title, subtitle: `${kind === 'pr' ? 'Pull request' : 'Issue'} #${item.number} · ${item.state} · ${item.user.login}`, kind: 'github', content: href, detail: href }]
     }
     catch { return [] }
   })

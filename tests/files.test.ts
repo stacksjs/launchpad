@@ -20,8 +20,9 @@ test('queries become safe Spotlight predicates', () => {
 
 test('caches, dependencies, hidden items and app internals are never offered', () => {
   const home = '/Users/me'
-  for (const path of ['/Users/me/Library/Mail/a.eml', '/Users/me/.ssh/id_rsa', '/Users/me/code/node_modules/x/index.js', '/Users/me/Applications/Tool.app', '/Users/me/Pictures/Photos Library.photoslibrary/originals/a.jpg', '/Users/me/dev/App.xcodeproj/project.pbxproj', '/Users/me', '/Users/me/code/.git/config'])
+  for (const path of ['/Users/me/Library/Mail/a.eml', '/Users/me/.ssh/id_rsa', '/Users/me/code/node_modules/x/index.js', '/Users/me/ios/Pods/A/a.h', '/Users/me/dev/zig-cache/o/a', '/Users/me/Applications/Tool.app', '/Users/me/Pictures/Photos Library.photoslibrary/originals/a.jpg', '/Users/me/dev/App.xcodeproj/project.pbxproj', '/Users/me', '/Users/me/code/.git/config'])
     expect(isIndexable(path, home)).toBe(false)
+  expect(nameScore('Résumé.pdf', ['resume'], 'resume')).toBe(5)
   for (const path of ['/Users/me/Documents/Report.pdf', '/Users/me/Documents', '/Users/me/dev/App.xcodeproj', '/Users/me/Pictures/Photos Library.photoslibrary', '/Users/me/LibraryNotes.txt'])
     expect(isIndexable(path, home)).toBe(true)
 })
