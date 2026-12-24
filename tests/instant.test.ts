@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { bangSearchResult, baseConversionResult, chmodResult, cidrResult, colorResults, contrastResult, crc32Hex, cronResult, directPathResult, directUrlResult, durationResult, hashResult, httpStatusResult, instantResults, jsonResults, jwtResult, loremResult, passwordResult, portResult, relativeDateResult, romanResult, sha256Hex, textAndTimeResults, unicodeResult, utilityResults } from '../resources/functions/instant'
+import { aspectResult, bangSearchResult, baseConversionResult, chmodResult, cidrResult, colorResults, contrastResult, crc32Hex, cronResult, dateToEpochResult, directPathResult, directUrlResult, durationResult, hashResult, httpStatusResult, instantResults, jsonResults, jwtResult, loremResult, passwordResult, percentChangeResult, portResult, queryStringResult, relativeDateResult, romanResult, sha256Hex, textAndTimeResults, unicodeResult, utilityResults, weekResult } from '../resources/functions/instant'
 
 test('hex, rgb and hsl colors convert accurately and carry a live hex swatch', () => {
   const fromHex = colorResults('#ff3b30')
@@ -202,5 +202,18 @@ test('hashes, passwords, ports, Unicode, lorem, relative dates and HTML/reverse 
   expect(textAndTimeResults('htmlencode <div class="a">')[0]?.content).toBe('&lt;div class=&quot;a&quot;&gt;')
   expect(textAndTimeResults('htmldecode &lt;div&gt; &amp; &#x1F680;')[0]?.content).toBe('<div> & 🚀')
   expect(textAndTimeResults('reverse scout')[0]?.content).toBe('tuocs')
+  expect(textAndTimeResults('hex hello')[0]?.content).toBe('68 65 6c 6c 6f')
+  expect(textAndTimeResults('unhex 68656c6c6f')[0]?.content).toBe('hello')
   expect(instantResults('time in munich')[0]?.title).toContain('Munich')
+
+  expect(aspectResult('aspect 1920x1080')?.content).toBe('16:9')
+  expect(aspectResult('ratio 2560 1600')?.content).toBe('16:10')
+  expect(percentChangeResult('pct 50 of 200')?.content).toBe('25%')
+  expect(percentChangeResult('change 80 to 100')?.content).toBe('+25%')
+  expect(percentChangeResult('change 100 to 75')?.content).toBe('-25%')
+  expect(JSON.parse(queryStringResult('qs a=1&b=hello%20world')!.content)).toEqual({ a: '1', b: 'hello world' })
+  expect(dateToEpochResult('epoch 2026-12-24')?.content).toBe('1798070400')
+  expect(weekResult('week', new Date(2026, 0, 5, 12, 0, 0).getTime())?.content).toBe('W02')
+  expect(bangSearchResult('!crates serde')?.content).toBe('https://crates.io/search?q=serde')
+  expect(bangSearchResult('!hn zig')?.content).toBe('https://hn.algolia.com/?q=zig')
 })

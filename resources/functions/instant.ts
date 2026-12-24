@@ -388,6 +388,16 @@ const bangEngines: Record<string, { name: string, template: string }> = {
   so: { name: 'Stack Overflow', template: 'https://stackoverflow.com/search?q={query}' },
   maps: { name: 'Google Maps', template: 'https://www.google.com/maps/search/{query}' },
   a: { name: 'Amazon', template: 'https://www.amazon.com/s?k={query}' },
+  crates: { name: 'crates.io', template: 'https://crates.io/search?q={query}' },
+  pypi: { name: 'PyPI', template: 'https://pypi.org/search/?q={query}' },
+  docker: { name: 'Docker Hub', template: 'https://hub.docker.com/search?q={query}' },
+  caniuse: { name: 'Can I Use', template: 'https://caniuse.com/?search={query}' },
+  hn: { name: 'Hacker News', template: 'https://hn.algolia.com/?q={query}' },
+  x: { name: 'X', template: 'https://x.com/search?q={query}' },
+  tr: { name: 'Google Translate', template: 'https://translate.google.com/?sl=auto&tl=en&text={query}' },
+  def: { name: 'Merriam-Webster', template: 'https://www.merriam-webster.com/dictionary/{query}' },
+  bun: { name: 'Bun Docs', template: 'https://bun.sh/docs?q={query}' },
+  zig: { name: 'Zig Stdlib', template: 'https://ziglang.org/documentation/master/std/#?{query}' },
 }
 
 /** Fast !bang web searches (!g, !gh, !yt, !w, !mdn, !npm, !px, !r, !so, !maps, !a, !d). */
@@ -646,7 +656,7 @@ export function textAndTimeResults(raw: string, options: InstantOptions = {}): R
     }]
   }
 
-  const codec = /^(base64|b64|b64decode|unbase64|urlencode|urldecode|htmlencode|htmldecode|reverse|slug|kebab|camel|snake|pascal|title|len|count|upper|lower)\s+([\s\S]+)$/i.exec(text)
+  const codec = /^(base64|b64|b64decode|unbase64|urlencode|urldecode|htmlencode|htmldecode|hex|unhex|reverse|slug|kebab|camel|snake|pascal|title|len|count|upper|lower)\s+([\s\S]+)$/i.exec(text)
   if (codec) {
     const op = codec[1]!.toLowerCase()
     const payload = codec[2]!
@@ -698,6 +708,24 @@ export function textAndTimeResults(raw: string, options: InstantOptions = {}): R
     if (op === 'reverse') {
       const out = Array.from(payload).reverse().join('')
       return [{ key: 'instant:reverse', title: out, subtitle: 'Reversed text · Copy result', kind: 'calculator', content: out }]
+    }
+    if (op === 'hex') {
+      const bytes = new TextEncoder().encode(payload)
+      const out = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join(' ')
+      return [{ key: 'instant:hex', title: out, subtitle: `UTF-8 hex (${bytes.length} bytes) · Copy result`, kind: 'calculator', content: out }]
+    }
+    if (op === 'unhex') {
+      const clean = payload.replace(/[\s:,-]+/g, '').replace(/^0x/i, '')
+      if (/^[0-9a-f]{2,}$/i.test(clean) && clean.length % 2 === 0 && clean.length <= 4096) {
+        try {
+          const bytes = new Uint8Array(clean.length / 2)
+          for (let i = 0; i < bytes.length; i++) bytes[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16)
+          const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+          return [{ key: 'instant:unhex', title: decoded, subtitle: 'Hex to UTF-8 text · Copy result', kind: 'calculator', content: decoded }]
+        }
+        catch { return [] }
+      }
+      return []
     }
     if (op === 'slug' || op === 'kebab') {
       const slug = splitCaseWords(payload).map(word => word.toLowerCase()).join('-')
@@ -1287,7 +1315,154 @@ export function relativeDateResult(raw: string, now = Date.now()): Result | null
   }
 }
 
-/** Instant answers evaluated locally on every query before web fallback: bangs, colors, contrast, JWT, JSON, cron, HTTP, chmod, CIDR, roman, durations, hashes, passwords, ports, Unicode, lorem, relative dates, bases, timestamps, UUIDs, world clock, codecs, URLs, and paths. */
+function gcd(a: number, b: number): number {
+  let x = Math.abs(Math.round(a))
+  let y = Math.abs(Math.round(b))
+  while (y !== 0) {
+    const t = y
+    y = x % y
+    x = t
+  }
+  return x || 1
+}
+
+/** Aspect ratio calculator ("aspect 1920x1080", "ratio 2560 1600"). */
+export function aspectResult(raw: string): Result | null {
+  const match = /^(?:aspect|ratio)\s+(\d{1,6})\s*(?:[x×:/,]|\s)\s*(\d{1,6})$/i.exec(raw.trim())
+  if (!match) return null
+  const w = Number(match[1])
+  const h = Number(match[2])
+  if (w <= 0 || h <= 0) return null
+  const d = gcd(w, h)
+  let rw = w / d
+  let rh = h / d
+  // 8:5 displays (MacBook 2560x1600, 1440x900, 1920x1200) are universally known as 16:10.
+  if (rw === 8 && rh === 5) {
+    rw = 16
+    rh = 10
+  }
+  const ratio = `${rw}:${rh}`
+  const decimal = (w / h).toFixed(3).replace(/\.?0+$/, '')
+  return {
+    key: `instant:aspect:${w}:${h}`,
+    title: `${ratio} (${decimal}:1)`,
+    subtitle: `Aspect ratio · ${w} × ${h} · Copy ${ratio}`,
+    kind: 'calculator',
+    content: ratio,
+  }
+}
+
+/** Percentage ratio & percent change ("pct 50 of 200", "change 80 to 100"). */
+export function percentChangeResult(raw: string): Result | null {
+  const text = raw.trim()
+  const ratio = /^(?:pct|percent)\s+(-?\d+(?:\.\d+)?)\s+(?:of|\/)\s+(-?\d+(?:\.\d+)?)$/i.exec(text)
+  if (ratio) {
+    const part = Number(ratio[1])
+    const whole = Number(ratio[2])
+    if (!Number.isFinite(part) || !Number.isFinite(whole) || whole === 0) return null
+    const pct = Number(((part / whole) * 100).toPrecision(8))
+    const formatted = `${pct}%`
+    return {
+      key: `instant:pct:${part}:${whole}`,
+      title: formatted,
+      subtitle: `${part} is ${formatted} of ${whole} · Copy percentage`,
+      kind: 'calculator',
+      content: formatted,
+    }
+  }
+  const delta = /^(?:change|diff|delta)\s+(-?\d+(?:\.\d+)?)\s+(?:to|->|→)\s+(-?\d+(?:\.\d+)?)$/i.exec(text)
+  if (delta) {
+    const from = Number(delta[1])
+    const to = Number(delta[2])
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from === 0) return null
+    const pct = Number((((to - from) / Math.abs(from)) * 100).toPrecision(8))
+    const sign = pct > 0 ? '+' : ''
+    const diff = Number((to - from).toPrecision(10))
+    const diffSign = diff > 0 ? '+' : ''
+    const formatted = `${sign}${pct}%`
+    return {
+      key: `instant:change:${from}:${to}`,
+      title: `${formatted} (${diffSign}${diff})`,
+      subtitle: `Percent change from ${from} to ${to} · Copy percentage`,
+      kind: 'calculator',
+      content: formatted,
+    }
+  }
+  return null
+}
+
+/** Parse URL query strings into pretty JSON ("qs a=1&b=hello%20world"). */
+export function queryStringResult(raw: string): Result | null {
+  const match = /^qs\s+(.+)$/i.exec(raw.trim())
+  if (!match) return null
+  const input = match[1]!.trim()
+  const qs = input.includes('?') ? input.slice(input.indexOf('?') + 1) : input
+  const clean = qs.split('#')[0] ?? ''
+  if (!clean.includes('=')) return null
+  const params = new URLSearchParams(clean)
+  const out: Record<string, string | string[]> = {}
+  let count = 0
+  for (const [k, v] of params.entries()) {
+    count++
+    if (Object.hasOwn(out, k)) {
+      const existing = out[k]!
+      out[k] = Array.isArray(existing) ? [...existing, v] : [existing, v]
+    }
+    else out[k] = v
+  }
+  if (!count) return null
+  const json = JSON.stringify(out, null, 2)
+  const compact = JSON.stringify(out)
+  return {
+    key: 'instant:qs',
+    title: compact.length > 76 ? `${compact.slice(0, 75)}…` : compact,
+    subtitle: `Query string (${count} ${count === 1 ? 'param' : 'params'}) · Copy JSON`,
+    kind: 'calculator',
+    content: json,
+  }
+}
+
+/** Convert an ISO date string to Unix timestamp ("epoch 2026-12-24", "unix 2026-12-24T12:00:00Z"). */
+export function dateToEpochResult(raw: string): Result | null {
+  const match = /^(?:epoch|unix|ts)\s+(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?)$/i.exec(raw.trim())
+  if (!match) return null
+  const iso = match[1]!.includes('T') || match[1]!.includes(' ') ? match[1]!.replace(' ', 'T') : `${match[1]!}T00:00:00Z`
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return null
+  const sec = Math.floor(ms / 1000)
+  return {
+    key: `instant:d2e:${sec}`,
+    title: String(sec),
+    subtitle: `Unix seconds for ${match[1]!} · ${ms} ms · Copy seconds`,
+    kind: 'calculator',
+    content: String(sec),
+  }
+}
+
+/** ISO week number & day-of-year lookup ("week", "week number"). */
+export function weekResult(raw: string, now = Date.now()): Result | null {
+  if (!/^(?:week|week\s+number|iso\s+week)$/i.test(raw.trim())) return null
+  const d = new Date(now)
+  const utc = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
+  const dayNum = utc.getUTCDay() || 7
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum)
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1))
+  const weekNo = Math.ceil((((utc.getTime() - yearStart.getTime()) / 86_400_000) + 1) / 7)
+  const localStart = new Date(d.getFullYear(), 0, 0)
+  const dayOfYear = Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - localStart.getTime()) / 86_400_000)
+  const isLeap = (d.getFullYear() % 4 === 0 && d.getFullYear() % 100 !== 0) || d.getFullYear() % 400 === 0
+  const totalDays = isLeap ? 366 : 365
+  const label = `W${String(weekNo).padStart(2, '0')}`
+  return {
+    key: `instant:week:${utc.getUTCFullYear()}:${weekNo}`,
+    title: `Week ${weekNo} of ${utc.getUTCFullYear()} · Day ${dayOfYear} of ${totalDays}`,
+    subtitle: `ISO 8601 week (${label}) · Copy ${label}`,
+    kind: 'calculator',
+    content: label,
+  }
+}
+
+/** Instant answers evaluated locally on every query before web fallback: bangs, colors, contrast, JWT, JSON, cron, HTTP, chmod, CIDR, roman, durations, hashes, passwords, ports, Unicode, lorem, relative dates, aspect ratios, percent change, query strings, date-to-epoch, ISO week, bases, timestamps, UUIDs, world clock, codecs, URLs, and paths. */
 export function instantResults(query: string, options: InstantOptions = {}): Result[] {
   const bang = bangSearchResult(query)
   if (bang) return [bang]
@@ -1303,6 +1478,16 @@ export function instantResults(query: string, options: InstantOptions = {}): Res
   if (roman) return [roman]
   const duration = durationResult(query)
   if (duration) return [duration]
+  const aspect = aspectResult(query)
+  if (aspect) return [aspect]
+  const pctChange = percentChangeResult(query)
+  if (pctChange) return [pctChange]
+  const qs = queryStringResult(query)
+  if (qs) return [qs]
+  const d2e = dateToEpochResult(query)
+  if (d2e) return [d2e]
+  const wk = weekResult(query, options.now?.())
+  if (wk) return [wk]
   const hash = hashResult(query)
   if (hash) return [hash]
   const secret = passwordResult(query)
