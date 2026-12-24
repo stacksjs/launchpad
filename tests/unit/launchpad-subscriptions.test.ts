@@ -14,10 +14,10 @@ function fixture() {
     subscribe: async (email: string, options: { list?: string | number, source?: string } = {}) => {
       calls.push(`${email}:${options.list}:${options.source}`)
       const previous = memberships.get(email)
-      if (previous) return { ...previous, created: false }
+      if (previous) return { ...previous, created: false, reactivated: false, subscriberId: 1, pending: false, confirms: false }
       const membership = { email, token: crypto.randomUUID(), listId: Number(options.list) }
       memberships.set(email, membership)
-      return { ...membership, created: true }
+      return { ...membership, created: true, reactivated: false, subscriberId: 1, pending: false, confirms: false }
     },
   }
   return { ports, calls, memberships }
