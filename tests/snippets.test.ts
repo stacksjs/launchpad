@@ -12,6 +12,8 @@ test('placeholders fill in local time with zero padding', async () => {
   const { value } = context()
   expect(await expandSnippet('{date} {time}', value)).toBe('2026-10-05 07:04')
   expect(await expandSnippet('{datetime} / {weekday} / {year}', value)).toBe('2026-10-05 07:04 / Monday / 2026')
+  expect(await expandSnippet('{month} {day} ({timestamp})', value)).toBe(`October 05 (${Math.floor(now.getTime() / 1000)})`)
+  expect(await expandSnippet('{iso}', value)).toBe(now.toISOString())
   expect(await expandSnippet('id {uuid}', value)).toBe('id 00000000-0000-4000-8000-000000000000')
 })
 

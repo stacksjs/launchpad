@@ -123,6 +123,7 @@ test('prototype names are rejected, Space/Plus/Option+Key record cleanly, and sh
   expect(shortcutFromEvent({ key: 'å', code: 'KeyA', altKey: true, metaKey: true })).toBe('Cmd+Alt+A')
   expect(shortcutError('Cmd+Y')).toContain("Scout's own")
   expect(shortcutError('Cmd+Up')).toContain("Scout's own")
+  expect(shortcutError('Cmd+Shift+Delete')).toContain("Scout's own")
   const plan = shortcutPlan([
     { id: 1, title: 'Bare', shortcut: 'A' },
     { id: 2, title: 'Reserved', shortcut: 'Cmd+Space' },

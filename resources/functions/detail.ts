@@ -122,6 +122,27 @@ export function parseDetail(text: string): DetailBlock[] {
   return blocks.slice(0, maxDetailBlocks)
 }
 
+export type InlineSpan =
+  | { kind: 'text', text: string }
+  | { kind: 'bold', text: string }
+  | { kind: 'code', text: string }
+
+/** Split inline **bold** and `code` spans without ever generating raw HTML. */
+export function parseInline(text: string): InlineSpan[] {
+  if (!text) return []
+  const spans: InlineSpan[] = []
+  let last = 0
+  for (const match of text.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*/g)) {
+    const start = match.index ?? 0
+    if (start > last) spans.push({ kind: 'text', text: text.slice(last, start) })
+    if (match[1] !== undefined) spans.push({ kind: 'code', text: match[1] })
+    else if (match[2] !== undefined) spans.push({ kind: 'bold', text: match[2] })
+    last = start + match[0].length
+  }
+  if (last < text.length) spans.push({ kind: 'text', text: text.slice(last) })
+  return spans.length ? spans : [{ kind: 'text', text }]
+}
+
 /** Every heading, so the view can offer them as places to jump to. */
 export function detailOutline(blocks: readonly DetailBlock[]): { index: number, text: string, level: number }[] {
   return blocks.flatMap((block, index) => block.kind === 'heading' ? [{ index, text: block.text, level: block.level }] : [])

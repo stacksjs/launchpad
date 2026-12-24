@@ -7,14 +7,15 @@ export interface SnippetContext {
 
 const pad = (value: number, width = 2) => String(value).padStart(width, '0')
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 function date(now: Date) { return `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` }
 function time(now: Date) { return `${pad(now.getHours())}:${pad(now.getMinutes())}` }
 
-export const snippetPlaceholders = ['date', 'time', 'datetime', 'weekday', 'year', 'uuid', 'clipboard'] as const
+export const snippetPlaceholders = ['date', 'time', 'datetime', 'weekday', 'month', 'day', 'year', 'iso', 'timestamp', 'uuid', 'clipboard'] as const
 
 /**
- * Fill {date}, {time}, {datetime}, {weekday}, {year}, {uuid} and {clipboard} in local time.
+ * Fill {date}, {time}, {datetime}, {weekday}, {month}, {day}, {year}, {iso}, {timestamp}, {uuid} and {clipboard}.
  * {{date}} stays as the literal {date}. Unknown names are left exactly as written.
  */
 export async function expandSnippet(text: string, context: SnippetContext): Promise<string> {
@@ -23,7 +24,11 @@ export async function expandSnippet(text: string, context: SnippetContext): Prom
     time: () => time(context.now),
     datetime: () => `${date(context.now)} ${time(context.now)}`,
     weekday: () => weekdays[context.now.getDay()]!,
+    month: () => months[context.now.getMonth()]!,
+    day: () => pad(context.now.getDate()),
     year: () => pad(context.now.getFullYear(), 4),
+    iso: () => context.now.toISOString(),
+    timestamp: () => String(Math.floor(context.now.getTime() / 1000)),
     uuid: () => context.uuid(),
     clipboard: () => context.clipboard(),
   }

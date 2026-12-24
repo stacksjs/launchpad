@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import {
   detailFor, detailMinimum, detailOutline, maxDetailBlocks,
-  maxDetailLength, parseDetail,
+  maxDetailLength, parseDetail, parseInline,
 } from '../resources/functions/detail'
 
 const long = (text: string) => text.padEnd(detailMinimum + 10, ' x')
@@ -77,4 +77,16 @@ test('only what the palette holds, and only when a row cannot say it', () => {
   // A file is opened by its own application rather than previewed here, and a command is not a document.
   for (const kind of ['file', 'application', 'system', 'bookmark', 'music']) expect(held(kind, long('x'))).toBeNull()
   expect(detailFor(undefined)).toBeNull()
+})
+
+test('inline bold and code spans are parsed into structured tokens without HTML', () => {
+  expect(parseInline('Check **Issues:** `42` now')).toEqual([
+    { kind: 'text', text: 'Check ' },
+    { kind: 'bold', text: 'Issues:' },
+    { kind: 'text', text: ' ' },
+    { kind: 'code', text: '42' },
+    { kind: 'text', text: ' now' },
+  ])
+  expect(parseInline('Plain text only')).toEqual([{ kind: 'text', text: 'Plain text only' }])
+  expect(parseInline('')).toEqual([])
 })
