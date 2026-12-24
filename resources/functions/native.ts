@@ -293,6 +293,11 @@ export async function chooseSaveFile(name: string): Promise<string> {
   return result.canceled ? '' : result.filePath ?? ''
 }
 
+export async function chooseSavePngFile(name: string): Promise<string> {
+  const result = await showSaveDialog({ title: 'Export Year in Review', defaultPath: name, buttonLabel: 'Export PNG', filters: [{ name: 'PNG Image', extensions: ['png'] }], canCreateDirectories: true })
+  return result.canceled ? '' : result.filePath ?? ''
+}
+
 export async function chooseOpenFile(): Promise<string> {
   const result = await showOpenDialog({ title: 'Import Scout Settings', buttonLabel: 'Open', filters: [{ name: 'Scout Settings', extensions: ['json'] }], canChooseFiles: true, canChooseDirectories: false })
   return result.canceled ? '' : result.filePaths[0] ?? ''

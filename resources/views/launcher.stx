@@ -18,7 +18,7 @@ import { scoutMark } from '../functions/scout-brand'
 import { suggestedResults } from '../functions/suggestions'
 import { iconPrefetchPaths, createIconPrefetcher, decodeApplicationIcon } from '../functions/application-icons'
 import { calculate } from '../functions/calculator'
-import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseOpenFile, chooseFolder } from '../functions/native'
+import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder } from '../functions/native'
 import { bookmarkBrowsers, bookmarkResults } from '../functions/bookmarks'
 import { selectionActions } from '../functions/selection'
 import type { Selection } from '../functions/selection'
@@ -49,6 +49,8 @@ import { packageInstallState, pantryInventoryCatalog, pantryHealth, uninstallPan
 import type { PackageCatalogEntry, DesktopInstalledPackage, DesktopInstallJob } from '../functions/pantry'
 import { activityPayload, formatUsageTime, recordSuccessfulOperation } from '../functions/activity'
 import type { ActivityAction, ActivitySummary } from '../functions/activity'
+import { buildYearReview, renderSvgToPngBase64, renderYearReviewSvg } from '../functions/year-review'
+import type { ReviewCardTheme } from '../functions/year-review'
 import { createApplicationRefresh } from '../functions/applications'
 
 const catalog = state<PackageCatalogEntry[]>([])
@@ -772,9 +774,54 @@ function flushUsage(): Promise<void> {
   })().finally(() => { usageTask = null })
   return usageTask
 }
+const currentYear = new Date().getFullYear()
+const usageYear = state(currentYear)
+const reviewYears = [currentYear, currentYear - 1, currentYear - 2]
+const reviewTheme = state<ReviewCardTheme>('dark')
+const reviewBusy = state(false)
+const reviewStatus = state('')
+const yearReview = derived(() => usageSummary() ? buildYearReview(usageSummary()!) : null)
+const yearReviewSvg = derived(() => yearReview() ? renderYearReviewSvg(yearReview()!, reviewTheme()) : '')
+const yearReviewPreviewUrl = derived(() => yearReviewSvg() ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(yearReviewSvg()) : '')
+
 async function refreshUsage() {
-  try { await flushUsage(); usageSummary.set(await api('activity-summary')); if (!usageQueue.length) usageIssue.set('') }
+  try { await flushUsage(); usageSummary.set(await api('activity-summary?year=' + encodeURIComponent(String(usageYear())))); if (!usageQueue.length) usageIssue.set('') }
   catch (reason) { usageIssue.set(reason.message) }
+}
+function selectUsageYear(year: number) {
+  usageYear.set(year)
+  reviewStatus.set('')
+  void refreshUsage()
+}
+async function copyYearReviewImage() {
+  const svg = yearReviewSvg()
+  if (!svg || reviewBusy()) return
+  reviewBusy.set(true)
+  reviewStatus.set('')
+  try {
+    const pngBase64 = await renderSvgToPngBase64(svg)
+    await api('clipboard/image', 'POST', { pngBase64 })
+    reviewStatus.set('Copied Year in Review image to clipboard.')
+    showToast('Copied Year in Review image')
+  }
+  catch (reason) { fail(reason) }
+  finally { reviewBusy.set(false) }
+}
+async function exportYearReviewPng() {
+  const svg = yearReviewSvg()
+  if (!svg || reviewBusy()) return
+  reviewBusy.set(true)
+  reviewStatus.set('')
+  try {
+    const target = await chooseSavePngFile(`scout-year-in-review-${usageYear()}.png`)
+    if (!target) return
+    const pngBase64 = await renderSvgToPngBase64(svg)
+    await api('year-review/export', 'POST', { path: target, pngBase64 })
+    reviewStatus.set(`Saved PNG to ${target}`)
+    showToast('Exported Year in Review PNG')
+  }
+  catch (reason) { fail(reason) }
+  finally { reviewBusy.set(false) }
 }
 async function usagePreference(enabled) {
   try {
@@ -2534,6 +2581,28 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <div class="usage-stats"><div><strong>{{ usageSummary().pantry.installed }}</strong><span>successful installs</span></div><div><strong>{{ usageSummary().pantry.byKind.app }}</strong><span>apps installed</span></div><div><strong>{{ usageSummary().pantry.byKind.cli }}</strong><span>CLI tools installed</span></div><div><strong>{{ usageSummary().pantry.byKind.library }}</strong><span>libraries installed</span></div><div><strong>{{ usageSummary().pantry.byKind.font }}</strong><span>fonts installed</span></div><div><strong>{{ usageSummary().pantry.failed }}</strong><span>failed installs</span></div></div>
       <p class="help">Successful install time: {{ formatUsageTime(usageSummary().pantry.installMs) }} across {{ usageSummary().pantry.timedInstalls }} timed installs.</p>
     </div>
+    <div :if="yearReview()" class="year-review-box">
+      <div class="setting-row">
+        <div>
+          <h2>Year in Review</h2>
+          <p class="help">{{ yearReview().subheadline }}</p>
+        </div>
+        <div class="flex gap-2 items-center">
+          <select aria-label="Year in Review year" :value="String(usageYear())" @change="selectUsageYear(Number($event.target.value))">
+            <option :for="year in reviewYears" :key="year" :value="String(year)">{{ year }}</option>
+          </select>
+          <button type="button" class="text-action" @click="reviewTheme.set(reviewTheme() === 'dark' ? 'light' : 'dark')">{{ reviewTheme() === 'dark' ? 'Light card' : 'Dark card' }}</button>
+        </div>
+      </div>
+      <div class="year-review-preview">
+        <img :if="yearReviewPreviewUrl()" :src="yearReviewPreviewUrl()" :alt="'Scout Year in Review ' + usageYear()" class="year-review-card">
+      </div>
+      <div class="button-row">
+        <button type="button" class="save-button" @click="copyYearReviewImage()" :disabled="reviewBusy()">Copy as Image</button>
+        <button type="button" class="text-action" @click="exportYearReviewPng()" :disabled="reviewBusy()">Export PNG...</button>
+      </div>
+      <p :if="reviewStatus()" class="help" role="status">{{ reviewStatus() }}</p>
+    </div>
     <div class="setting-actions"><span class="help">{{ usageEnabled() ? 'Recording locally' : 'Usage recording paused' }}</span><button type="button" class="danger-button" @click="clearUsage()">Clear usage history</button></div>
     <p :if="usageIssue()" class="help" role="status">{{ usageIssue() }}</p>
       </section>
@@ -2831,6 +2900,9 @@ header input:focus-visible { outline: none; }
 .theme-preset-dot { position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border-radius: 50%; border: 1px solid #00000033; }
 .danger-button { font-size: 11px; color: var(--error-ink); border: 1px solid var(--border); border-radius: 5px; padding: 6px 10px; }
 .theme-editor { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.year-review-box { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.year-review-preview { border-radius: 12px; overflow: hidden; border: 1px solid var(--border); background: var(--field); }
+.year-review-card { display: block; width: 100%; height: auto; }
 .theme-type { display: flex; gap: 12px; }
 .theme-type > div:first-child { flex: 1; }
 .theme-type > div:last-child { width: 88px; }

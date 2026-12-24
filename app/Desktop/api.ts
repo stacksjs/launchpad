@@ -13,6 +13,7 @@ import { createApplicationLaunchApi, installedApplications } from './application
 import { createRatesApi } from './rates'
 import { createFilesApi } from './files'
 import { createDictionaryApi } from './dictionary'
+import { createYearReviewImageApi } from './clipboard-image'
 import { createPasswordsApi } from './passwords'
 import { createTransferApi } from './transfer'
 import { createRankingApi } from './ranking'
@@ -82,6 +83,7 @@ const applicationLaunchApi = createApplicationLaunchApi()
 const ratesApi = createRatesApi()
 const filesApi = createFilesApi()
 const dictionaryApi = createDictionaryApi()
+const yearReviewImageApi = createYearReviewImageApi()
 const passwordsApi = createPasswordsApi()
 const transferApi = createTransferApi({ version: pkg.version })
 let shuttingDown = false
@@ -135,6 +137,8 @@ export default async function handle(request: Request): Promise<Response | null>
   if (files) return files
   const dictionary = await dictionaryApi(request)
   if (dictionary) return dictionary
+  const yearReviewImage = await yearReviewImageApi(request)
+  if (yearReviewImage) return yearReviewImage
   const passwords = await passwordsApi(request)
   if (passwords) return passwords
   const transfer = await transferApi(request)

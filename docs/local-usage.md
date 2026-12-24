@@ -108,9 +108,11 @@ persisted, so timing resumes with the correct state.
 
 Usage records exclude search queries, URLs, application paths, clipboard text,
 and snippet contents. All records stay in Scout's local SQLite database.
-They provide the source for a future year review without a hosted analytics
-service. Clearing clipboard history and clearing usage history are separate
-operations.
+Settings > Usage includes a local Year in Review card with year selection,
+Light/Dark card rendering, sufficient-data states (without invented time-saved
+claims), Copy as Image (native PNG pasteboard write), and Export PNG through
+the system save dialog. No hosted analytics service is used. Clearing clipboard
+history and clearing usage history are separate operations.
 
 ## Verification
 

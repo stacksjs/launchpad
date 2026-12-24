@@ -60,7 +60,7 @@ const setupRows: readonly Result[] = [
   { key: 'setup:pantry', title: 'Scout Pantry Settings', subtitle: 'Settings · Pair Pantry Desktop and manage packages', kind: 'setup', content: 'pantry', searchAliases: ['pantry pairing', 'connect pantry', 'pantry settings'] },
   { key: 'setup:extensions', title: 'Scout Extensions', subtitle: 'Settings · Install and manage JSON command extensions', kind: 'setup', content: 'extensions', searchAliases: ['install extension', 'extension manifest', 'extensions settings'] },
   { key: 'setup:sync', title: 'Scout Sync & Backup', subtitle: 'Settings · Export and import your setup across Macs', kind: 'setup', content: 'sync', searchAliases: ['export settings', 'import settings', 'backup scout'] },
-  { key: 'setup:usage', title: 'Scout Usage Statistics', subtitle: 'Settings · Local activity summary on this Mac', kind: 'setup', content: 'usage', searchAliases: ['activity stats', 'year in review', 'usage stats'] },
+  { key: 'setup:usage', title: 'Scout Usage Statistics & Year Review', subtitle: 'Settings · Local activity summary and Year in Review image export', kind: 'setup', content: 'usage', searchAliases: ['activity stats', 'year in review', 'year review', 'wrapped', 'usage stats'] },
 ]
 
 /** Searchable shortcuts directly into Scout's own Settings panes; hidden from the idle view. */
