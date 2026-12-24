@@ -108,4 +108,6 @@ test('a profile root and file sit where the browser keeps them', () => {
   const brave = bookmarkBrowsers.find(browser => browser.id === 'brave')!
   expect(bookmarkRoot('/Users/ada', brave)).toBe('/Users/ada/Library/Application Support/BraveSoftware/Brave-Browser')
   expect(bookmarkFile('/Users/ada', brave, 'Profile 1')).toBe(`${bookmarkRoot('/Users/ada', brave)}/Profile 1/Bookmarks`)
+  const dia = bookmarkBrowsers.find(browser => browser.id === 'dia')!
+  expect(bookmarkFile('/Users/ada', dia)).toBe('/Users/ada/Library/Application Support/Dia/User Data/Default/Bookmarks')
 })

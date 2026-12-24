@@ -7,11 +7,13 @@ import type { Result } from './search'
  */
 export const bookmarkBrowsers = [
   { id: 'chrome', name: 'Chrome', support: 'Google/Chrome' },
+  { id: 'chrome-canary', name: 'Chrome Canary', support: 'Google/Chrome Canary' },
   { id: 'brave', name: 'Brave', support: 'BraveSoftware/Brave-Browser' },
   { id: 'edge', name: 'Edge', support: 'Microsoft Edge' },
   { id: 'vivaldi', name: 'Vivaldi', support: 'Vivaldi' },
   { id: 'chromium', name: 'Chromium', support: 'Chromium' },
   { id: 'arc', name: 'Arc', support: 'Arc/User Data' },
+  { id: 'dia', name: 'Dia', support: 'Dia/User Data' },
 ] as const
 
 export type BookmarkBrowserId = typeof bookmarkBrowsers[number]['id']

@@ -55,3 +55,19 @@ test('issue searches never contain empty qualifiers or stray spaces', () => {
   expect(issueSearchQuery('', '', 'is:closed bug')).toBe('is:closed bug')
   expect(issueSearchQuery('stacksjs/launchpad', '', 'state:closed crash')).toBe('repo:stacksjs/launchpad state:closed crash')
 })
+
+test('repository results format star counts alongside descriptions and skip invalid links safely', async () => {
+  const fetcher = globalThis.fetch
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    items: [
+      { id: 1, full_name: 'stacksjs/launchpad', description: 'Mac launcher', stargazers_count: 1250, html_url: 'https://github.com/stacksjs/launchpad' },
+      { id: 2, full_name: 'evil/repo', description: 'Bad link', stargazers_count: 5, html_url: 'https://evil.example/repo' },
+    ],
+  }), { headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch
+  try {
+    const rows = await githubResults('repositories', 'launchpad', '')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ title: 'stacksjs/launchpad', subtitle: '1.3k ★ · Mac launcher' })
+  }
+  finally { globalThis.fetch = fetcher }
+})

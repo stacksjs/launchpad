@@ -76,6 +76,12 @@ export async function githubResults(view: GitHubView, query: string, repository:
   }
 }
 
+function formatStars(count: number): string {
+  if (!Number.isFinite(count) || count < 0) return ''
+  if (count >= 1000) return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}k ★`
+  return `${count} ★`
+}
+
 async function loadGitHubResults(view: GitHubView, query: string, repository: string, login: string, signal: AbortSignal): Promise<Result[]> {
   if (['assigned', 'reviews', 'notifications'].includes(view) && !credential) throw new Error('Connect GitHub in Settings to see your personal work and notifications.')
   if (['assigned', 'reviews'].includes(view) && !login) throw new Error('GitHub is still loading your account. Try again in a moment.')
@@ -83,7 +89,14 @@ async function loadGitHubResults(view: GitHubView, query: string, repository: st
   if (scope && !/^[\w.-]+\/[\w.-]+$/.test(scope)) throw new Error('Use owner/repository for the repository scope, or leave it empty.')
   if (view === 'repositories') {
     const data = await searchGitHubRepositories(query.trim() || scope || 'stars:>100', options(signal))
-    return data.items.map(repo => ({ key: `github:repo:${repo.id}`, title: repo.full_name, subtitle: repo.description || `${repo.stargazers_count} stars`, kind: 'github', content: githubWebUrl(repo.html_url, '') }))
+    return data.items.flatMap((repo) => {
+      try {
+        const stars = formatStars(repo.stargazers_count)
+        const subtitle = [stars, repo.description].filter(Boolean).join(' · ')
+        return [{ key: `github:repo:${repo.id}`, title: repo.full_name, subtitle: subtitle || 'GitHub repository', kind: 'github', content: githubWebUrl(repo.html_url, '') }]
+      }
+      catch { return [] }
+    })
   }
   if (view === 'notifications') {
     const data = await fetchGitHubNotifications(options(signal))
@@ -97,5 +110,10 @@ async function loadGitHubResults(view: GitHubView, query: string, repository: st
   const kind = view === 'pulls' || view === 'reviews' ? 'pr' : 'issue'
   const personal = view === 'assigned' ? `assignee:${login}` : view === 'reviews' ? `review-requested:${login}` : ''
   const data = await searchGitHubIssues(issueSearchQuery(scope, personal, query), kind, options(signal))
-  return data.items.map(item => ({ key: `github:issue:${item.id}`, title: item.title, subtitle: `${kind === 'pr' ? 'Pull request' : 'Issue'} #${item.number} · ${item.state} · ${item.user.login}`, kind: 'github', content: githubWebUrl(item.html_url, '') }))
+  return data.items.flatMap((item) => {
+    try {
+      return [{ key: `github:issue:${item.id}`, title: item.title, subtitle: `${kind === 'pr' ? 'Pull request' : 'Issue'} #${item.number} · ${item.state} · ${item.user.login}`, kind: 'github', content: githubWebUrl(item.html_url, '') }]
+    }
+    catch { return [] }
+  })
 }
