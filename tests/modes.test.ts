@@ -36,4 +36,7 @@ test('modes stay out of the idle list, which is for your own things', () => {
   const search = createResultSearch([...settingsResults()])
   expect(search('monochrome')[0]?.content).toBe('appearance')
   expect(search('upgrade scout')[0]?.content).toBe('updates')
+  expect(search('github token')[0]?.content).toBe('github')
+  expect(search('pantry pairing')[0]?.content).toBe('pantry')
+  expect(search('install extension')[0]?.content).toBe('extensions')
 })

@@ -56,6 +56,9 @@ const setupRows: readonly Result[] = [
   { key: 'setup:updates', title: 'Check for Scout Updates', subtitle: 'Settings · Software Update and release downloads', kind: 'setup', content: 'updates', searchAliases: ['software update', 'upgrade scout', 'update scout'] },
   { key: 'setup:search', title: 'Scout Search Settings', subtitle: 'Settings · Files, bookmarks, web engine, and currencies', kind: 'setup', content: 'search', searchAliases: ['web engine', 'bookmarks settings', 'currency settings'] },
   { key: 'setup:clipboard', title: 'Scout Clipboard Settings', subtitle: 'Settings · Recording, retention, and clear history', kind: 'setup', content: 'clipboard', searchAliases: ['clipboard retention', 'clipboard preferences'] },
+  { key: 'setup:github', title: 'Scout GitHub Settings', subtitle: 'Settings · Connect or disconnect your GitHub token', kind: 'setup', content: 'github', searchAliases: ['github token', 'github account', 'connect github'] },
+  { key: 'setup:pantry', title: 'Scout Pantry Settings', subtitle: 'Settings · Pair Pantry Desktop and manage packages', kind: 'setup', content: 'pantry', searchAliases: ['pantry pairing', 'connect pantry', 'pantry settings'] },
+  { key: 'setup:extensions', title: 'Scout Extensions', subtitle: 'Settings · Install and manage JSON command extensions', kind: 'setup', content: 'extensions', searchAliases: ['install extension', 'extension manifest', 'extensions settings'] },
   { key: 'setup:sync', title: 'Scout Sync & Backup', subtitle: 'Settings · Export and import your setup across Macs', kind: 'setup', content: 'sync', searchAliases: ['export settings', 'import settings', 'backup scout'] },
   { key: 'setup:usage', title: 'Scout Usage Statistics', subtitle: 'Settings · Local activity summary on this Mac', kind: 'setup', content: 'usage', searchAliases: ['activity stats', 'year in review', 'usage stats'] },
 ]
