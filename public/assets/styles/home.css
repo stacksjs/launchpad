@@ -125,6 +125,13 @@ body[data-home-bento='true'] .site-nav:focus-within {
   gap: var(--pane-gap);
 }
 
+.home-bento > .bento-pane:not(.home-hero),
+.home-bento > .bento-triple,
+.home-bento > .site-footer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 720px;
+}
+
 .home-prompt {
   color: rgba(196, 212, 245, 0.45);
   user-select: none;
