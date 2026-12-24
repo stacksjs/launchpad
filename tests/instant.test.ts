@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { bangSearchResult, baseConversionResult, chmodResult, cidrResult, colorResults, contrastResult, cronResult, directPathResult, directUrlResult, durationResult, httpStatusResult, instantResults, jsonResults, jwtResult, romanResult, textAndTimeResults, utilityResults } from '../resources/functions/instant'
+import { bangSearchResult, baseConversionResult, chmodResult, cidrResult, colorResults, contrastResult, crc32Hex, cronResult, directPathResult, directUrlResult, durationResult, hashResult, httpStatusResult, instantResults, jsonResults, jwtResult, loremResult, passwordResult, portResult, relativeDateResult, romanResult, sha256Hex, textAndTimeResults, unicodeResult, utilityResults } from '../resources/functions/instant'
 
 test('hex, rgb and hsl colors convert accurately and carry a live hex swatch', () => {
   const fromHex = colorResults('#ff3b30')
@@ -166,4 +166,41 @@ test('HTTP status, chmod, CIDR, hex-alpha colors, roman numerals and compound du
   expect(durationResult('2h 30m in min')?.content).toBe('150')
   expect(durationResult('1h 30m 15s')?.content).toBe('5415')
   expect(instantResults('http 418')[0]?.title).toBe('418 I\'m a Teapot')
+})
+
+test('hashes, passwords, ports, Unicode, lorem, relative dates and HTML/reverse codecs work offline', () => {
+  expect(sha256Hex('hello')).toBe('2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824')
+  expect(hashResult('sha256 hello')?.content).toBe('2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824')
+  expect(crc32Hex('hello')).toBe('3610a686')
+  expect(hashResult('crc32 hello')?.content).toBe('3610a686')
+
+  const pw = passwordResult('pwgen 24')
+  expect(pw?.content).toHaveLength(24)
+  expect(passwordResult('password')).toBeNull()
+  expect(passwordResult('password 16')?.content).toHaveLength(16)
+  const phrase = passwordResult('passphrase 5')
+  expect(phrase?.content.split('-')).toHaveLength(5)
+
+  expect(portResult('port 5432')).toMatchObject({ title: '5432 · PostgreSQL', content: '5432' })
+  expect(portResult('port 6379')?.title).toContain('Redis')
+  expect(portResult('port 65536')).toBeNull()
+
+  const rocket = unicodeResult('char 🚀')
+  expect(rocket).toMatchObject({ content: 'U+1F680' })
+  expect(rocket?.subtitle).toContain('F0 9F 9A 80')
+  expect(unicodeResult('U+1F680')?.content).toBe('🚀')
+  expect(unicodeResult('unicode 0041')?.content).toBe('A')
+
+  const lorem = loremResult('lorem 3')
+  expect(lorem?.content.split('. ').length).toBe(3)
+  expect(lorem?.subtitle).toContain('3 sentences')
+
+  const fixedNow = new Date(2026, 0, 1, 12, 0, 0).getTime()
+  expect(relativeDateResult('in 30 days', fixedNow)?.content).toBe('2026-01-31')
+  expect(relativeDateResult('2 weeks ago', fixedNow)?.content).toBe('2025-12-18')
+
+  expect(textAndTimeResults('htmlencode <div class="a">')[0]?.content).toBe('&lt;div class=&quot;a&quot;&gt;')
+  expect(textAndTimeResults('htmldecode &lt;div&gt; &amp; &#x1F680;')[0]?.content).toBe('<div> & 🚀')
+  expect(textAndTimeResults('reverse scout')[0]?.content).toBe('tuocs')
+  expect(instantResults('time in munich')[0]?.title).toContain('Munich')
 })

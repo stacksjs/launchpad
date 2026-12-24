@@ -261,43 +261,98 @@ function cryptoRandomInt(min: number, max: number): number {
 const worldTimeZones: Record<string, { zone: string, label: string }> = {
   utc: { zone: 'UTC', label: 'UTC' },
   gmt: { zone: 'Etc/GMT', label: 'GMT' },
+  bst: { zone: 'Europe/London', label: 'British Summer Time' },
   pst: { zone: 'America/Los_Angeles', label: 'Pacific Time' },
   pdt: { zone: 'America/Los_Angeles', label: 'Pacific Time' },
   mst: { zone: 'America/Denver', label: 'Mountain Time' },
+  mdt: { zone: 'America/Denver', label: 'Mountain Time' },
   cst: { zone: 'America/Chicago', label: 'Central Time' },
+  cdt: { zone: 'America/Chicago', label: 'Central Time' },
   est: { zone: 'America/New_York', label: 'Eastern Time' },
   edt: { zone: 'America/New_York', label: 'Eastern Time' },
   cet: { zone: 'Europe/Berlin', label: 'Central European Time' },
+  cest: { zone: 'Europe/Berlin', label: 'Central European Time' },
   ist: { zone: 'Asia/Kolkata', label: 'India Standard Time' },
   jst: { zone: 'Asia/Tokyo', label: 'Japan Standard Time' },
+  kst: { zone: 'Asia/Seoul', label: 'Korea Standard Time' },
+  sgt: { zone: 'Asia/Singapore', label: 'Singapore Time' },
+  hkt: { zone: 'Asia/Hong_Kong', label: 'Hong Kong Time' },
   aest: { zone: 'Australia/Sydney', label: 'Sydney' },
+  aedt: { zone: 'Australia/Sydney', label: 'Sydney' },
+  nzst: { zone: 'Pacific/Auckland', label: 'Auckland' },
   sf: { zone: 'America/Los_Angeles', label: 'San Francisco' },
   'san francisco': { zone: 'America/Los_Angeles', label: 'San Francisco' },
   la: { zone: 'America/Los_Angeles', label: 'Los Angeles' },
   'los angeles': { zone: 'America/Los_Angeles', label: 'Los Angeles' },
   seattle: { zone: 'America/Los_Angeles', label: 'Seattle' },
   vancouver: { zone: 'America/Vancouver', label: 'Vancouver' },
+  honolulu: { zone: 'Pacific/Honolulu', label: 'Honolulu' },
+  anchorage: { zone: 'America/Anchorage', label: 'Anchorage' },
+  denver: { zone: 'America/Denver', label: 'Denver' },
+  phoenix: { zone: 'America/Phoenix', label: 'Phoenix' },
   austin: { zone: 'America/Chicago', label: 'Austin' },
+  dallas: { zone: 'America/Chicago', label: 'Dallas' },
   chicago: { zone: 'America/Chicago', label: 'Chicago' },
   'mexico city': { zone: 'America/Mexico_City', label: 'Mexico City' },
   nyc: { zone: 'America/New_York', label: 'New York' },
   'new york': { zone: 'America/New_York', label: 'New York' },
+  boston: { zone: 'America/New_York', label: 'Boston' },
+  miami: { zone: 'America/New_York', label: 'Miami' },
+  atlanta: { zone: 'America/New_York', label: 'Atlanta' },
   toronto: { zone: 'America/Toronto', label: 'Toronto' },
+  montreal: { zone: 'America/Toronto', label: 'Montreal' },
+  bogota: { zone: 'America/Bogota', label: 'Bogotá' },
+  santiago: { zone: 'America/Santiago', label: 'Santiago' },
+  'buenos aires': { zone: 'America/Argentina/Buenos_Aires', label: 'Buenos Aires' },
   'sao paulo': { zone: 'America/Sao_Paulo', label: 'São Paulo' },
   london: { zone: 'Europe/London', label: 'London' },
   dublin: { zone: 'Europe/Dublin', label: 'Dublin' },
+  lisbon: { zone: 'Europe/Lisbon', label: 'Lisbon' },
+  madrid: { zone: 'Europe/Madrid', label: 'Madrid' },
   paris: { zone: 'Europe/Paris', label: 'Paris' },
+  brussels: { zone: 'Europe/Brussels', label: 'Brussels' },
   amsterdam: { zone: 'Europe/Amsterdam', label: 'Amsterdam' },
   berlin: { zone: 'Europe/Berlin', label: 'Berlin' },
+  munich: { zone: 'Europe/Berlin', label: 'Munich' },
   zurich: { zone: 'Europe/Zurich', label: 'Zurich' },
+  vienna: { zone: 'Europe/Vienna', label: 'Vienna' },
+  prague: { zone: 'Europe/Prague', label: 'Prague' },
+  warsaw: { zone: 'Europe/Warsaw', label: 'Warsaw' },
+  rome: { zone: 'Europe/Rome', label: 'Rome' },
+  stockholm: { zone: 'Europe/Stockholm', label: 'Stockholm' },
+  oslo: { zone: 'Europe/Oslo', label: 'Oslo' },
+  copenhagen: { zone: 'Europe/Copenhagen', label: 'Copenhagen' },
+  helsinki: { zone: 'Europe/Helsinki', label: 'Helsinki' },
+  athens: { zone: 'Europe/Athens', label: 'Athens' },
+  istanbul: { zone: 'Europe/Istanbul', label: 'Istanbul' },
+  'tel aviv': { zone: 'Asia/Jerusalem', label: 'Tel Aviv' },
+  cairo: { zone: 'Africa/Cairo', label: 'Cairo' },
+  lagos: { zone: 'Africa/Lagos', label: 'Lagos' },
+  nairobi: { zone: 'Africa/Nairobi', label: 'Nairobi' },
+  riyadh: { zone: 'Asia/Riyadh', label: 'Riyadh' },
+  doha: { zone: 'Asia/Qatar', label: 'Doha' },
   dubai: { zone: 'Asia/Dubai', label: 'Dubai' },
   mumbai: { zone: 'Asia/Kolkata', label: 'Mumbai' },
+  delhi: { zone: 'Asia/Kolkata', label: 'Delhi' },
+  bangalore: { zone: 'Asia/Kolkata', label: 'Bengaluru' },
+  bengaluru: { zone: 'Asia/Kolkata', label: 'Bengaluru' },
   india: { zone: 'Asia/Kolkata', label: 'India' },
   bangkok: { zone: 'Asia/Bangkok', label: 'Bangkok' },
+  'ho chi minh': { zone: 'Asia/Ho_Chi_Minh', label: 'Ho Chi Minh City' },
+  jakarta: { zone: 'Asia/Jakarta', label: 'Jakarta' },
+  'kuala lumpur': { zone: 'Asia/Kuala_Lumpur', label: 'Kuala Lumpur' },
   singapore: { zone: 'Asia/Singapore', label: 'Singapore' },
+  manila: { zone: 'Asia/Manila', label: 'Manila' },
   'hong kong': { zone: 'Asia/Hong_Kong', label: 'Hong Kong' },
+  taipei: { zone: 'Asia/Taipei', label: 'Taipei' },
+  shanghai: { zone: 'Asia/Shanghai', label: 'Shanghai' },
+  beijing: { zone: 'Asia/Shanghai', label: 'Beijing' },
   seoul: { zone: 'Asia/Seoul', label: 'Seoul' },
   tokyo: { zone: 'Asia/Tokyo', label: 'Tokyo' },
+  osaka: { zone: 'Asia/Tokyo', label: 'Osaka' },
+  perth: { zone: 'Australia/Perth', label: 'Perth' },
+  brisbane: { zone: 'Australia/Brisbane', label: 'Brisbane' },
+  melbourne: { zone: 'Australia/Melbourne', label: 'Melbourne' },
   sydney: { zone: 'Australia/Sydney', label: 'Sydney' },
   auckland: { zone: 'Pacific/Auckland', label: 'Auckland' },
 }
@@ -591,7 +646,7 @@ export function textAndTimeResults(raw: string, options: InstantOptions = {}): R
     }]
   }
 
-  const codec = /^(base64|b64|b64decode|unbase64|urlencode|urldecode|slug|kebab|camel|snake|pascal|title|len|count|upper|lower)\s+([\s\S]+)$/i.exec(text)
+  const codec = /^(base64|b64|b64decode|unbase64|urlencode|urldecode|htmlencode|htmldecode|reverse|slug|kebab|camel|snake|pascal|title|len|count|upper|lower)\s+([\s\S]+)$/i.exec(text)
   if (codec) {
     const op = codec[1]!.toLowerCase()
     const payload = codec[2]!
@@ -613,6 +668,36 @@ export function textAndTimeResults(raw: string, options: InstantOptions = {}): R
         return [{ key: 'instant:urld', title: decoded, subtitle: 'URL decode · Copy result', kind: 'calculator', content: decoded }]
       }
       catch { return [] }
+    }
+    if (op === 'htmlencode') {
+      const encoded = payload
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+      return [{ key: 'instant:htmle', title: encoded, subtitle: 'HTML entities · Copy result', kind: 'calculator', content: encoded }]
+    }
+    if (op === 'htmldecode') {
+      const decoded = payload
+        .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+          const cp = Number.parseInt(hex, 16)
+          return cp >= 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : _
+        })
+        .replace(/&#(\d+);/g, (_, dec) => {
+          const cp = Number(dec)
+          return cp >= 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : _
+        })
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&apos;/g, '\'')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&')
+      return [{ key: 'instant:htmld', title: decoded, subtitle: 'HTML decode · Copy result', kind: 'calculator', content: decoded }]
+    }
+    if (op === 'reverse') {
+      const out = Array.from(payload).reverse().join('')
+      return [{ key: 'instant:reverse', title: out, subtitle: 'Reversed text · Copy result', kind: 'calculator', content: out }]
     }
     if (op === 'slug' || op === 'kebab') {
       const slug = splitCaseWords(payload).map(word => word.toLowerCase()).join('-')
@@ -891,12 +976,325 @@ export function durationResult(raw: string): Result | null {
   }
 }
 
-/** Instant answers evaluated locally on every query before web fallback: bangs, colors, contrast, JWT, JSON, cron, HTTP, chmod, CIDR, roman, durations, bases, timestamps, UUIDs, world clock, codecs, URLs, and paths. */
+const sha256K = new Uint32Array([
+  0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5,
+  0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3, 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174,
+  0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC, 0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA,
+  0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7, 0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967,
+  0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13, 0x650A7354, 0x766A0ABB, 0x81C2C92E, 0x92722C85,
+  0xA2BFE8A1, 0xA81A664B, 0xC24B8B70, 0xC76C51A3, 0xD192E819, 0xD6990624, 0xF40E3585, 0x106AA070,
+  0x19A4C116, 0x1E376C08, 0x2748774C, 0x34B0BCB5, 0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3,
+  0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2,
+])
+
+function rotr(value: number, bits: number): number {
+  return (value >>> bits) | (value << (32 - bits))
+}
+
+/** Synchronous pure-TS SHA-256 over UTF-8 text (FIPS 180-4). */
+export function sha256Hex(text: string): string {
+  const src = new TextEncoder().encode(text)
+  const bitLen = src.length * 8
+  const paddedLen = Math.ceil((src.length + 9) / 64) * 64
+  const buf = new Uint8Array(paddedLen)
+  buf.set(src)
+  buf[src.length] = 0x80
+  const view = new DataView(buf.buffer)
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x1_0000_0000), false)
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false)
+  let h0 = 0x6A09E667
+  let h1 = 0xBB67AE85
+  let h2 = 0x3C6EF372
+  let h3 = 0xA54FF53A
+  let h4 = 0x510E527F
+  let h5 = 0x9B05688C
+  let h6 = 0x1F83D9AB
+  let h7 = 0x5BE0CD19
+  const w = new Uint32Array(64)
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4, false)
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15]!, 7) ^ rotr(w[i - 15]!, 18) ^ (w[i - 15]! >>> 3)
+      const s1 = rotr(w[i - 2]!, 17) ^ rotr(w[i - 2]!, 19) ^ (w[i - 2]! >>> 10)
+      w[i] = (w[i - 16]! + s0 + w[i - 7]! + s1) >>> 0
+    }
+    let a = h0
+    let b = h1
+    let c = h2
+    let d = h3
+    let e = h4
+    let f = h5
+    let g = h6
+    let h = h7
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)
+      const ch = (e & f) ^ (~e & g)
+      const temp1 = (h + S1 + ch + sha256K[i]! + w[i]!) >>> 0
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)
+      const maj = (a & b) ^ (a & c) ^ (b & c)
+      const temp2 = (S0 + maj) >>> 0
+      h = g
+      g = f
+      f = e
+      e = (d + temp1) >>> 0
+      d = c
+      c = b
+      b = a
+      a = (temp1 + temp2) >>> 0
+    }
+    h0 = (h0 + a) >>> 0
+    h1 = (h1 + b) >>> 0
+    h2 = (h2 + c) >>> 0
+    h3 = (h3 + d) >>> 0
+    h4 = (h4 + e) >>> 0
+    h5 = (h5 + f) >>> 0
+    h6 = (h6 + g) >>> 0
+    h7 = (h7 + h) >>> 0
+  }
+  return [h0, h1, h2, h3, h4, h5, h6, h7].map(v => v.toString(16).padStart(8, '0')).join('')
+}
+
+const crcTable = (() => {
+  const table = new Uint32Array(256)
+  for (let i = 0; i < 256; i++) {
+    let c = i
+    for (let j = 0; j < 8; j++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1)
+    table[i] = c >>> 0
+  }
+  return table
+})()
+
+/** Standard IEEE 802.3 CRC-32 checksum over UTF-8 text. */
+export function crc32Hex(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let crc = 0xFFFFFFFF
+  for (let i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]!) & 0xFF]! ^ (crc >>> 8)
+  return ((crc ^ 0xFFFFFFFF) >>> 0).toString(16).padStart(8, '0')
+}
+
+/** Local cryptographic hash / checksum helpers ("sha256 hello", "crc32 hello"). */
+export function hashResult(raw: string): Result | null {
+  const text = raw.trim()
+  const sha = /^sha256\s+(.+)$/i.exec(text)
+  if (sha) {
+    const digest = sha256Hex(sha[1]!)
+    return { key: `instant:sha256:${digest.slice(0, 16)}`, title: digest, subtitle: 'SHA-256 digest · Copy hex', kind: 'calculator', content: digest }
+  }
+  const crc = /^crc32\s+(.+)$/i.exec(text)
+  if (crc) {
+    const digest = crc32Hex(crc[1]!)
+    return { key: `instant:crc32:${digest}`, title: digest, subtitle: 'CRC-32 checksum · Copy hex', kind: 'calculator', content: digest }
+  }
+  return null
+}
+
+const passphraseWords = [
+  'amber', 'anchor', 'apple', 'atlas', 'autumn', 'badge', 'bamboo', 'beacon',
+  'birch', 'breeze', 'bridge', 'canyon', 'cedar', 'cinder', 'cloud', 'cobalt',
+  'compass', 'copper', 'coral', 'crater', 'crystal', 'dawn', 'delta', 'drift',
+  'ember', 'falcon', 'fjord', 'flint', 'forest', 'frost', 'glacier', 'granite',
+  'harbor', 'horizon', 'indigo', 'island', 'ivory', 'jasper', 'kestrel', 'lagoon',
+  'lantern', 'laurel', 'maple', 'marble', 'meadow', 'meteor', 'nebula', 'north',
+  'oasis', 'obsidian', 'olive', 'onyx', 'orchid', 'osprey', 'pebble', 'pine',
+  'prism', 'quartz', 'raven', 'redwood', 'ridge', 'river', 'saffron', 'summit',
+]
+
+/** Cryptographic password and diceware passphrase generator ("pwgen", "genpass 24", "passphrase 5"). */
+export function passwordResult(raw: string): Result | null {
+  const text = raw.trim()
+  const phrase = /^passphrase(?:\s+(\d{1,2}))?$/i.exec(text)
+  if (phrase) {
+    const words = Math.max(3, Math.min(10, phrase[1] ? Number(phrase[1]) : 4))
+    const picked: string[] = []
+    for (let i = 0; i < words; i++) picked.push(passphraseWords[cryptoRandomInt(0, passphraseWords.length - 1)]!)
+    const value = picked.join('-')
+    return { key: `instant:passphrase:${words}`, title: value, subtitle: `Passphrase (${words} words) · Copy secret`, kind: 'calculator', content: value }
+  }
+  const pw = /^(?:pwgen|genpass|passgen)(?:\s+(\d{1,2}))?$|^pass(?:word)?\s+(\d{1,2})$/i.exec(text)
+  if (!pw) return null
+  const len = Math.max(8, Math.min(64, Number(pw[1] || pw[2] || 20)))
+  const lower = 'abcdefghijkmnopqrstuvwxyz'
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+  const digits = '23456789'
+  const symbols = '!@#$%^&*_-+='
+  const all = lower + upper + digits + symbols
+  const chars = [
+    lower[cryptoRandomInt(0, lower.length - 1)]!,
+    upper[cryptoRandomInt(0, upper.length - 1)]!,
+    digits[cryptoRandomInt(0, digits.length - 1)]!,
+    symbols[cryptoRandomInt(0, symbols.length - 1)]!,
+  ]
+  while (chars.length < len) chars.push(all[cryptoRandomInt(0, all.length - 1)]!)
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = cryptoRandomInt(0, i)
+    const tmp = chars[i]!
+    chars[i] = chars[j]!
+    chars[j] = tmp
+  }
+  const value = chars.join('')
+  return { key: `instant:pw:${len}`, title: value, subtitle: `Random password (${len} chars) · Copy secret`, kind: 'calculator', content: value }
+}
+
+const commonPorts: Record<number, [service: string, description: string]> = {
+  20: ['FTP Data', 'TCP · File Transfer Protocol data'],
+  21: ['FTP Control', 'TCP · File Transfer Protocol control'],
+  22: ['SSH / SFTP', 'TCP · Secure Shell and SFTP'],
+  23: ['Telnet', 'TCP · Unencrypted terminal access'],
+  25: ['SMTP', 'TCP · Mail transfer between servers'],
+  53: ['DNS', 'TCP/UDP · Domain Name System'],
+  67: ['DHCP Server', 'UDP · Dynamic Host Configuration'],
+  68: ['DHCP Client', 'UDP · Dynamic Host Configuration'],
+  80: ['HTTP', 'TCP · Hypertext Transfer Protocol'],
+  110: ['POP3', 'TCP · Post Office Protocol'],
+  123: ['NTP', 'UDP · Network Time Protocol'],
+  143: ['IMAP', 'TCP · Internet Message Access Protocol'],
+  161: ['SNMP', 'UDP · Simple Network Management Protocol'],
+  389: ['LDAP', 'TCP · Lightweight Directory Access Protocol'],
+  443: ['HTTPS', 'TCP/UDP · HTTP over TLS / QUIC'],
+  465: ['SMTPS', 'TCP · Implicit TLS mail submission'],
+  587: ['SMTP Submission', 'TCP · STARTTLS mail submission'],
+  636: ['LDAPS', 'TCP · LDAP over TLS'],
+  993: ['IMAPS', 'TCP · IMAP over TLS'],
+  995: ['POP3S', 'TCP · POP3 over TLS'],
+  1433: ['SQL Server', 'TCP · Microsoft SQL Server'],
+  1521: ['Oracle DB', 'TCP · Oracle Database listener'],
+  2375: ['Docker', 'TCP · Unencrypted Docker REST API'],
+  2376: ['Docker TLS', 'TCP · Encrypted Docker REST API'],
+  3000: ['Dev Server', 'TCP · Common Node / Bun / Rails dev server'],
+  3306: ['MySQL / MariaDB', 'TCP · Default MySQL database server'],
+  3389: ['RDP', 'TCP/UDP · Remote Desktop Protocol'],
+  4369: ['EPMD', 'TCP · Erlang Port Mapper Daemon'],
+  5000: ['Flask / AirPlay', 'TCP · Common local HTTP or AirPlay receiver'],
+  5173: ['Vite', 'TCP · Default Vite dev server'],
+  5432: ['PostgreSQL', 'TCP · Default PostgreSQL database server'],
+  5672: ['AMQP / RabbitMQ', 'TCP · Message broker protocol'],
+  6379: ['Redis / Valkey', 'TCP · In-memory key-value store'],
+  6443: ['Kubernetes API', 'TCP · Kubernetes API server'],
+  8000: ['HTTP Alt', 'TCP · Common Django / local dev server'],
+  8080: ['HTTP Proxy / Alt', 'TCP · Common alternate HTTP port'],
+  8443: ['HTTPS Alt', 'TCP · Alternate HTTPS / Tomcat TLS'],
+  9000: ['PHP-FPM / MinIO', 'TCP · FastCGI or object storage'],
+  9090: ['Prometheus', 'TCP · Default Prometheus web UI'],
+  9200: ['Elasticsearch', 'TCP · Elasticsearch REST API'],
+  11211: ['Memcached', 'TCP/UDP · Distributed memory cache'],
+  27017: ['MongoDB', 'TCP · Default MongoDB database server'],
+}
+
+/** Well-known TCP/UDP port reference ("port 5432", "port 6379"). */
+export function portResult(raw: string): Result | null {
+  const match = /^port\s+(\d{1,5})$/i.exec(raw.trim())
+  if (!match) return null
+  const port = Number(match[1])
+  if (port < 1 || port > 65535) return null
+  const entry = commonPorts[port]
+  if (!entry) return null
+  return {
+    key: `instant:port:${port}`,
+    title: `${port} · ${entry[0]}`,
+    subtitle: `${entry[1]} · Copy port`,
+    kind: 'calculator',
+    content: String(port),
+  }
+}
+
+/** Unicode codepoint & UTF-8 inspector ("char 🚀", "unicode 1F680", "U+1F680"). */
+export function unicodeResult(raw: string): Result | null {
+  const text = raw.trim()
+  let cp: number | null = null
+  let glyph = ''
+  const byHex = /^(?:unicode\s+(?:u\+)?|u\+)([0-9a-f]{2,6})$/i.exec(text)
+  if (byHex) {
+    const parsed = Number.parseInt(byHex[1]!, 16)
+    if (parsed >= 0 && parsed <= 0x10FFFF && !(parsed >= 0xD800 && parsed <= 0xDFFF)) {
+      cp = parsed
+      glyph = String.fromCodePoint(parsed)
+    }
+  }
+  else {
+    const byChar = /^(?:char|codepoint)\s+(.+)$/i.exec(text)
+    if (byChar) {
+      const chars = Array.from(byChar[1]!)
+      if (chars.length === 1) {
+        glyph = chars[0]!
+        cp = glyph.codePointAt(0) ?? null
+      }
+    }
+  }
+  if (cp === null || !glyph) return null
+  const hex = cp.toString(16).toUpperCase().padStart(4, '0')
+  const utf8 = Array.from(new TextEncoder().encode(glyph)).map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ')
+  const display = cp < 0x20 || cp === 0x7F ? `U+${hex}` : `${glyph}  U+${hex}`
+  return {
+    key: `instant:unicode:${hex}`,
+    title: display,
+    subtitle: `Dec ${cp} · UTF-8 ${utf8} · &#x${hex}; · Copy ${byHex ? 'character' : 'codepoint'}`,
+    kind: 'calculator',
+    content: byHex ? glyph : `U+${hex}`,
+  }
+}
+
+const loremSentences = [
+  'Lorem ipsum dolor sit amet, consectetur adipiscing elit.',
+  'Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.',
+  'Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.',
+  'Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.',
+  'Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.',
+  'Curabitur pretium tincidunt lacus, nulla gravida orci a odio.',
+  'Nullam varius, turpis et commodo pharetra, est eros bibendum elit, nec luctus magna felis sollicitudin mauris.',
+  'Integer in mauris eu nibh euismod gravida.',
+  'Duis ac tellus et risus vulputate vehicula.',
+  'Donec lobortis risus a elit, et ullamcorper ipsum facilisis.',
+]
+
+/** Placeholder text generator ("lorem", "lorem 3"). */
+export function loremResult(raw: string): Result | null {
+  const match = /^lorem(?:\s+(\d{1,2}))?$/i.exec(raw.trim())
+  if (!match) return null
+  const count = Math.max(1, Math.min(10, match[1] ? Number(match[1]) : 2))
+  const text = loremSentences.slice(0, count).join(' ')
+  return {
+    key: `instant:lorem:${count}`,
+    title: text.length > 72 ? `${text.slice(0, 71)}…` : text,
+    subtitle: `Lorem ipsum (${count} ${count === 1 ? 'sentence' : 'sentences'}) · Copy text`,
+    kind: 'calculator',
+    content: text,
+  }
+}
+
+/** Relative date offset ("in 30 days", "in 2 weeks", "45 days ago"). */
+export function relativeDateResult(raw: string, now = Date.now()): Result | null {
+  const text = raw.trim()
+  const forward = /^in\s+(\d{1,4})\s+(days?|weeks?|months?|years?)$/i.exec(text)
+  const backward = /^(\d{1,4})\s+(days?|weeks?|months?|years?)\s+ago$/i.exec(text)
+  const match = forward || backward
+  if (!match) return null
+  const amount = Number(match[1]) * (backward ? -1 : 1)
+  const unit = match[2]!.toLowerCase().replace(/s$/, '')
+  const target = new Date(now)
+  if (unit === 'day') target.setDate(target.getDate() + amount)
+  else if (unit === 'week') target.setDate(target.getDate() + amount * 7)
+  else if (unit === 'month') target.setMonth(target.getMonth() + amount)
+  else target.setFullYear(target.getFullYear() + amount)
+  if (!Number.isFinite(target.getTime())) return null
+  const iso = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(target.getDate()).padStart(2, '0')}`
+  const readable = target.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+  return {
+    key: `instant:reldate:${iso}`,
+    title: `${readable} (${iso})`,
+    subtitle: `Date · ${text} · Copy ISO date`,
+    kind: 'calculator',
+    content: iso,
+  }
+}
+
+/** Instant answers evaluated locally on every query before web fallback: bangs, colors, contrast, JWT, JSON, cron, HTTP, chmod, CIDR, roman, durations, hashes, passwords, ports, Unicode, lorem, relative dates, bases, timestamps, UUIDs, world clock, codecs, URLs, and paths. */
 export function instantResults(query: string, options: InstantOptions = {}): Result[] {
   const bang = bangSearchResult(query)
   if (bang) return [bang]
   const http = httpStatusResult(query)
   if (http) return [http]
+  const port = portResult(query)
+  if (port) return [port]
   const chmod = chmodResult(query)
   if (chmod) return [chmod]
   const cidr = cidrResult(query)
@@ -905,6 +1303,16 @@ export function instantResults(query: string, options: InstantOptions = {}): Res
   if (roman) return [roman]
   const duration = durationResult(query)
   if (duration) return [duration]
+  const hash = hashResult(query)
+  if (hash) return [hash]
+  const secret = passwordResult(query)
+  if (secret) return [secret]
+  const uni = unicodeResult(query)
+  if (uni) return [uni]
+  const lorem = loremResult(query)
+  if (lorem) return [lorem]
+  const relDate = relativeDateResult(query, options.now?.())
+  if (relDate) return [relDate]
   const contrast = contrastResult(query)
   if (contrast) return [contrast]
   const colors = colorResults(query)
