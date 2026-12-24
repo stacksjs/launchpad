@@ -15,6 +15,7 @@ import { createRatesApi } from './rates'
 import { createFilesApi, createFileSearch } from './files'
 import { createFolderIndexer, createSearchFoldersApi } from './search-folders'
 import { createFileActionsApi } from './file-actions'
+import { createShellCommandsApi } from './shell-commands'
 import { createDictionaryApi } from './dictionary'
 import { createYearReviewImageApi } from './clipboard-image'
 import { createPasswordsApi } from './passwords'
@@ -90,6 +91,7 @@ const searchFoldersApi = createSearchFoldersApi(folderIndexer)
 const fileActionsApi = createFileActionsApi({
   allowedRoots: async () => (await folderIndexer.stats()).activeRoots,
 })
+const shellCommandsApi = createShellCommandsApi()
 const filesApi = createFilesApi(createFileSearch(), {
   indexedSearch: (query, limit) => folderIndexer.search(query, limit),
   folderStats: () => folderIndexer.stats(),
@@ -159,6 +161,8 @@ export default async function handle(request: Request): Promise<Response | null>
   if (searchFolders) return searchFolders
   const fileActions = await fileActionsApi(request)
   if (fileActions) return fileActions
+  const shellCommands = await shellCommandsApi(request)
+  if (shellCommands) return shellCommands
   const files = await filesApi(request)
   if (files) return files
   const dictionary = await dictionaryApi(request)

@@ -56,7 +56,8 @@ async function readLocal(): Promise<{ source: TransferSource, ids: Map<string, n
   const preferences = await allRows(cursor => AppPreference.where('id', '>', cursor).orderBy('id').limit(page).get())
   const favorites = await allRows(cursor => LaunchRecord.where('id', '>', cursor).orderBy('id').limit(page).get())
   const source: TransferSource = {
-    commands: commands.map(row => ({ title: row.title, kind: row.kind, content: row.content, alias: row.alias ?? '', shortcut: row.shortcut ?? '' })),
+    // Custom shell commands stay local to the Mac where they were written and reviewed; never transport them in settings files.
+    commands: commands.filter(row => row.kind === 'quicklink' || row.kind === 'snippet').map(row => ({ title: row.title, kind: row.kind as 'quicklink' | 'snippet', content: row.content, alias: row.alias ?? '', shortcut: row.shortcut ?? '' })),
     themes: themes.map(row => ({ name: row.name, light: row.light, dark: row.dark, font: row.font ?? '' })),
     // SQLite has no boolean type, so these columns come back as 0 and 1. Comparing them against `true` would have
     // quietly dropped every favourite and exported every disabled extension as enabled.

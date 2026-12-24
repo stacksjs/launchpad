@@ -38,6 +38,10 @@ export interface Result {
   /** Image pixel dimensions for image clipboard entries. */
   width?: number
   height?: number
+  /** Whether a saved shell command requires explicit confirmation before running. */
+  confirm?: boolean
+  /** Output behavior for saved shell commands (`show`, `copy`, or `silent`). */
+  outputMode?: 'show' | 'copy' | 'silent'
 }
 
 const titleCollator = new Intl.Collator()
@@ -162,7 +166,7 @@ export function createResultSearch(items: readonly Result[]) {
       let relevance = 0
       let distance = 0
       if (query) {
-        const argument = item.kind === 'quicklink' ? quicklinkArgument(item, input) : null
+        const argument = (item.kind === 'quicklink' || item.kind === 'shell') ? quicklinkArgument({ ...item, content: item.kind === 'shell' ? item.content.replace(/\{arg\}/g, '{query}') : item.content }, input) : null
         const application = item.kind === 'application'
         const term = argument === null ? (application ? appQuery : query) : normalizeSearchText(item.alias || item.title)
         const words = argument === null ? (application ? appWords : queryWords) : splitWords(term)
@@ -257,7 +261,7 @@ function fuzzyDistance(field: SearchField, term: string): number | null {
 }
 
 export function quicklinkArgument(item: Result, input: string): string | null {
-  if (item.kind !== 'quicklink') return null
+  if (item.kind !== 'quicklink' && item.kind !== 'shell' && item.kind !== 'workflow') return null
   const value = input.trim()
   const triggers = ([item.alias, item.title].filter(Boolean) as string[]).sort((a, b) => b.length - a.length)
   for (const trigger of triggers) {

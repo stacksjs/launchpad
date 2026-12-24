@@ -40,6 +40,8 @@ import { formatShortcut, launcherShortcut, normalizeShortcut, shortcutError, sho
 import { largeTypeFontSize, largeTypeText, minLargeTypeSize } from '../functions/large-type'
 import { detailFor, detailOutline, detailStats, parseInline, parseTaskItem } from '../functions/detail'
 import { snippetPlaceholders } from '../functions/snippets'
+import { formatShellOutput, isDestructiveShellCommand, requiresShellConfirmation, shellCommandArgument } from '../functions/shell-commands'
+import type { ShellOutputMode, ShellRunResult } from '../functions/shell-commands'
 import { gridColumns, gridScrollTop, gridTarget, gridTileSize, gridWindow, usesGrid } from '../functions/grid'
 import { vaultResults } from '../functions/passwords'
 import { modeById, modeResults, settingsResults } from '../functions/modes'
@@ -255,6 +257,11 @@ const largeTypeValue = state('')
 const largeTypeSize = state(minLargeTypeSize)
 const shortcutRefused = state([])
 const shortcut = state('')
+const commandConfirm = state(false)
+const commandOutputMode = state<ShellOutputMode>('show')
+const shellStatus = state({ available: true, sandboxed: false, enabled: false })
+const shellOutputView = state<{ item: Result, argument: string, result: ShellRunResult } | null>(null)
+const shellRunning = state(false)
 const recordingShortcut = state(false)
 const themeImport = state('')
 const themeIssues = state([])
@@ -610,7 +617,7 @@ async function reload() {
     if (epoch !== reloadEpoch) return
     batch(() => {
       replaceItems([...apps,
-        ...commands.map(row => ({ key: 'command:' + row.id, id: row.id, title: row.title, subtitle: row.kind === 'snippet' ? 'Snippet · Copy text' : row.content, kind: row.kind, content: row.content, alias: row.alias, shortcut: row.shortcut || '' })),
+        ...commands.map(row => ({ key: 'command:' + row.id, id: row.id, title: row.title, subtitle: row.kind === 'snippet' ? 'Snippet · Copy text' : row.kind === 'shell' ? `Shell · ${row.content}` : row.content, kind: row.kind, content: row.content, alias: row.alias, shortcut: row.shortcut || '', confirm: Boolean(row.confirm), outputMode: (row.outputMode ?? row.output_mode ?? 'show') as ShellOutputMode })),
         ...(historyAllowed && historyRevision === historyReadRevision && historyQueue.current(historyToken) ? clipboardResults(history.map(clipboardResult)) : items().filter(item => item.kind === 'clipboard')),
         ...bookmarks,
       ])
@@ -1293,6 +1300,21 @@ async function refreshRates() {
 pollWhile(refreshRates, 3600000, () => preferencesReady() && searchSettings().currency)
 effect(() => { if (preferencesReady() && searchSettings().currency) void refreshRates() })
 
+async function refreshShellStatus() {
+  try {
+    const data = await api('shell-commands/status')
+    if (data) shellStatus.set({ available: Boolean(data.available), sandboxed: Boolean(data.sandboxed), enabled: Boolean(data.enabled) })
+  }
+  catch { /* keep default disabled */ }
+}
+async function toggleShellCommands(enabled: boolean) {
+  try {
+    await preference('shell', JSON.stringify({ enabled }))
+    await refreshShellStatus()
+  }
+  catch (reason) { fail(reason) }
+}
+effect(() => { if (preferencesReady()) void refreshShellStatus() })
 function toggleBookmarkBrowser(id, enabled) {
   const chosen = searchSettings().bookmarks.filter(value => value !== id)
   void saveSearch({ bookmarks: enabled ? [...chosen, id] : chosen })
@@ -1867,7 +1889,7 @@ const instantCommandReference = [
   ['Web !bangs', '!g · !gh · !mdn · !npm · !crates · !pypi · !hn · !px · !yt · !w · !so'],
 ]
 const currentMode = derived(() => modeById(category()))
-const savedCommands = () => items().filter(item => ['quicklink', 'snippet'].includes(item.kind))
+const savedCommands = () => items().filter(item => ['quicklink', 'snippet', 'shell'].includes(item.kind))
 /**
  * The field records the keys instead of asking for their names. Every press is swallowed while it has focus, so
  * Command W does not close the window on the way to becoming a shortcut.
@@ -1907,9 +1929,61 @@ async function runShortcut(commandId) {
   try { await execute(item, '', duration => recordExecution(item, duration), () => paletteVisibility(false)) }
   catch (reason) { fail(reason) }
 }
+async function executeShellCommand(item: Result, argument: string) {
+  if (shellRunning()) return
+  const needsConfirm = requiresShellConfirmation(item)
+  if (needsConfirm) {
+    const ok = await stxConfirm(`Run shell command "${item.title}"?\n\n${item.content}`, { title: 'Confirm shell command', type: 'warning', confirmText: 'Run command' })
+    if (!ok) return
+  }
+  clearError()
+  shellRunning.set(true)
+  try {
+    const result = await api('shell-commands/run', 'POST', { commandId: item.id, argument, confirmed: needsConfirm }) as ShellRunResult
+    recordExecution(item, result.durationMs)
+    if (isRankable(item.kind)) {
+      void api('ranking', 'POST', { key: item.key, action: 'launch' }).then(saved => {
+        records.set({ ...records(), [item.key]: { ...saved, lastUsed: saved.lastUsed ?? saved.last_used } })
+      }).catch(fail)
+    }
+    const mode = item.outputMode || 'show'
+    if (mode === 'copy') {
+      await clipboard.writeText(formatShellOutput(result))
+      showToast(result.exitCode === 0 ? 'Copied command output' : `Exited ${result.exitCode} · Copied output`)
+      await dismissLauncher()
+    }
+    else if (mode === 'silent') {
+      showToast(result.exitCode === 0 ? `Ran “${item.title}”` : `“${item.title}” exited ${result.exitCode}`)
+      await dismissLauncher()
+    }
+    else {
+      shellOutputView.set({ item, argument, result })
+    }
+  }
+  catch (reason) { fail(reason) }
+  finally { shellRunning.set(false) }
+}
+function closeShellOutput() {
+  shellOutputView.set(null)
+  void nextTick(() => search.current?.focus())
+}
+async function copyShellOutput() {
+  const view = shellOutputView()
+  if (!view) return
+  try {
+    await clipboard.writeText(formatShellOutput(view.result))
+    showToast('Output copied')
+  }
+  catch (reason) { fail(reason) }
+}
+
 async function run(item = active()) {
   if (!item || saving()) return
   recordQueryHistory(query())
+  if (item.kind === 'shell') {
+    await executeShellCommand(item, shellCommandArgument(item, query()))
+    return
+  }
   if (item.kind === 'pantry') {
     packageError.set('')
     packageDetail.set(item)
@@ -1981,6 +2055,8 @@ function newCommand() {
   content.set('')
   alias.set('')
   shortcut.set('')
+  commandConfirm.set(false)
+  commandOutputMode.set('show')
   editor.set(true)
   clearError()
   void nextTick(() => commandTitle.current?.focus())
@@ -2019,7 +2095,7 @@ function editCommand() {
     void nextTick(() => aliasInput.current?.focus())
     return
   }
-  if (!item?.id || !['quicklink', 'snippet'].includes(item.kind)) return
+  if (!item?.id || !['quicklink', 'snippet', 'shell'].includes(item.kind)) return
   aliasApplication.set(null)
   editId.set(item.id)
   title.set(item.title)
@@ -2027,6 +2103,8 @@ function editCommand() {
   content.set(item.content)
   alias.set(item.alias || '')
   shortcut.set(item.shortcut || '')
+  commandConfirm.set(Boolean(item.confirm))
+  commandOutputMode.set(item.outputMode || 'show')
   editor.set(true)
   clearError()
   void nextTick(() => commandTitle.current?.focus())
@@ -2051,14 +2129,25 @@ async function saveCommand() {
     const name = title().trim()
     if (!name) throw new Error('Give the command a name.')
     const text = kind() === 'quicklink' ? content().trim() : content()
-    if (!text.trim()) throw new Error(kind() === 'quicklink' ? 'Enter the quicklink address.' : 'Enter the text to copy.')
+    if (!text.trim()) throw new Error(kind() === 'quicklink' ? 'Enter the quicklink address.' : kind() === 'shell' ? 'Enter the shell command.' : 'Enter the text to copy.')
     if (kind() === 'quicklink') quicklinkUrl(text, '')
+    if (kind() === 'shell' && (!shellStatus().available || !shellStatus().enabled))
+      throw new Error('Enable custom shell commands in Settings before saving a shell command.')
     const chosen = shortcut().trim()
     if (chosen) {
       const problem = shortcutError(chosen, savedCommands(), editId())
       if (problem) throw new Error(problem)
     }
-    await api('commands' + (editId() === null ? '' : '/' + editId()), editId() === null ? 'POST' : 'PATCH', { title: name, kind: kind(), content: text, alias: alias().trim(), shortcut: chosen ? normalizeShortcut(chosen) : '' })
+    const payload = {
+      title: name,
+      kind: kind(),
+      content: text,
+      alias: alias().trim(),
+      shortcut: chosen ? normalizeShortcut(chosen) : '',
+      confirm: kind() === 'shell' ? (commandConfirm() || isDestructiveShellCommand(text)) : false,
+      outputMode: kind() === 'shell' ? commandOutputMode() : 'show',
+    }
+    await api('commands' + (editId() === null ? '' : '/' + editId()), editId() === null ? 'POST' : 'PATCH', payload)
     if (editId() === null) track('command_created', { kind: kind() })
     editor.set(false)
     await reload()
@@ -2092,7 +2181,7 @@ async function saveClipboard() {
 
 async function remove() {
   const item = active()
-  if (!item?.id || !['snippet', 'quicklink', 'clipboard'].includes(item.kind)) return
+  if (!item?.id || !['snippet', 'quicklink', 'shell', 'clipboard'].includes(item.kind)) return
   try {
     await api((item.kind === 'clipboard' ? 'clipboard-entries/' : 'commands/') + item.id, 'DELETE')
     // Favorites and launch counts for a deleted item would otherwise stay in the database.
@@ -2152,6 +2241,7 @@ function key(event) {
   if (event.key === 'Escape') {
     event.preventDefault()
     commandHeld.set(false)
+    if (shellOutputView()) { closeShellOutput(); return }
     if (fileActionTarget()) { closeFileActions(); return }
     if (packageDetail()) { closePackage(); return }
     if (editor()) { closeEditor(); return }
@@ -2171,7 +2261,7 @@ function key(event) {
   if (event.metaKey && event.key === ',') { event.preventDefault(); if (settings()) closeSettings(); else openSettings(); return }
   if (event.metaKey && event.key === '/') { event.preventDefault(); chooseSettings('shortcuts'); openSettings(); return }
   if (editor() && event.metaKey && event.key === 'Enter') { event.preventDefault(); void saveCommand(); return }
-  if (settings() || packageDetail() || editor() || fileActionTarget()) return
+  if (settings() || packageDetail() || editor() || fileActionTarget() || shellOutputView()) return
   if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.target === search.current && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
     event.preventDefault()
     recallQueryHistory(event.key === 'ArrowUp' ? -1 : 1)
@@ -2441,6 +2531,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
           <span :if="item.kind === 'quicklink'" class="i-f7-link"></span>
           <span :if="item.kind === 'bookmark'" class="i-f7-bookmark"></span>
           <span :if="item.kind === 'snippet'" class="i-f7-text-alignleft"></span>
+          <span :if="item.kind === 'shell'" class="i-f7-terminal"></span>
           <span :if="item.kind === 'clipboard' && !item.icon" :class="item.clipboardType === 'file' ? 'i-f7-doc' : 'i-f7-doc-on-clipboard'"></span>
           <span :if="item.color" class="color-swatch" :style="'background:' + item.color"></span>
           <span :if="item.kind === 'calculator' && !item.color" class="i-f7-number"></span>
@@ -2505,8 +2596,8 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     <span class="footer-status">{{ saving() ? 'Saving...' : gridMode() && active() ? active().title + (active().alias ? ' · :' + active().alias.replace(/\s+/g, '_') + ':' : '') : category() === 'clipboard' ? '↑↓ Review · ⌘↵ Copy here' : category() === 'github' ? githubViewer() ? '@' + githubViewer().login : 'Public search' : status() }}</span>
     <div class="footer-actions">
       <button :if="active()?.kind === 'application'" type="button" class="footer-action" @click="editCommand()" aria-label="Edit application search aliases">Aliases <kbd>⌘ E</kbd></button>
-      <button :if="active()?.id && ['quicklink', 'snippet'].includes(active()?.kind)" type="button" class="footer-action" @click="editCommand()">Edit <kbd>⌘ E</kbd></button>
-      <button :if="active()?.id && ['quicklink', 'snippet', 'clipboard'].includes(active()?.kind)" type="button" class="danger footer-action" @click="remove()" title="Delete selected item (Shift Command Backspace)" aria-label="Delete selected saved item">Delete <kbd>⇧⌘ ⌫</kbd></button>
+      <button :if="active()?.id && ['quicklink', 'snippet', 'shell'].includes(active()?.kind)" type="button" class="footer-action" @click="editCommand()">Edit <kbd>⌘ E</kbd></button>
+      <button :if="active()?.id && ['quicklink', 'snippet', 'shell', 'clipboard'].includes(active()?.kind)" type="button" class="danger footer-action" @click="remove()" title="Delete selected item (Shift Command Backspace)" aria-label="Delete selected saved item">Delete <kbd>⇧⌘ ⌫</kbd></button>
       <button :if="hasDetail()" type="button" class="footer-action" @click="showDetail()" aria-label="Show the full text">Full text <kbd>⌘ Y</kbd></button>
       <button :if="active()?.kind === 'file'" type="button" class="footer-action" @click="previewActiveFile()" aria-label="Quick Look preview">Quick Look <kbd>⌘ Y</kbd></button>
       <button :if="active()?.kind === 'file'" type="button" class="footer-action" @click="openFileActions()" aria-label="File actions">Actions <kbd>⌘ K</kbd></button>
@@ -2724,6 +2815,9 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <p class="help">Downloads the European Central Bank's reference rates about once a day from api.frankfurter.dev. The request carries no search text. Off until you turn it on. Units and temperatures always work offline.</p>
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().paste" @change="saveSearch({ paste: $event.target.checked })"> Paste snippets into the app you were using</label>
         <p class="help">Snippets are always copied. This also types Command V into the previous app, which needs the Accessibility permission. Snippets can use {date}, {time}, {datetime}, {weekday}, {month}, {day}, {year}, {iso}, {timestamp}, {uuid} and {clipboard}.</p>
+        <h2 class="mt-5">Shell commands (Direct download only)</h2>
+        <label class="toggle-row"><input type="checkbox" role="switch" :disabled="!shellStatus().available" :checked="shellStatus().enabled" @change="toggleShellCommands($event.target.checked)"> Allow saved shell commands</label>
+        <p class="help">{{ shellStatus().sandboxed ? 'Unavailable in sandboxed Mac App Store builds.' : 'Off by default. Only saved, reviewed commands can run; {query} arguments are POSIX single-quoted and destructive commands ask before running.' }}</p>
         <h2 class="mt-5">Bookmarks</h2>
         <p class="help">Search the bookmarks you have already saved. Scout reads each chosen browser's bookmark file and never writes to it. Every profile of that browser is included. Off until you choose one.</p>
         <div class="bookmark-browsers">
@@ -2822,6 +2916,24 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     <div class="dialog-footer"><span class="help">Saved on this Mac</span><button type="button" class="secondary-button" @click="closeSettings()">Done</button></div>
   </div>
 
+  <div :if="shellOutputView()" class="editor" role="dialog" aria-modal="true" aria-label="Shell command output">
+    <div class="dialog-header" @mousedown="nativeWindow.startDrag()">
+      <h1>{{ shellOutputView().item.title }}</h1>
+      <button type="button" class="escape" @mousedown.stop="" @click="closeShellOutput()" aria-label="Close output">esc</button>
+    </div>
+    <div class="dialog-body">
+      <p class="help">Exit {{ shellOutputView().result.exitCode }} · {{ shellOutputView().result.durationMs }} ms{{ shellOutputView().result.timedOut ? ' · Timed out' : '' }}{{ shellOutputView().result.truncated ? ' · Output truncated at 64 KB' : '' }}</p>
+      <pre class="package-output" aria-label="Shell command output text">{{ formatShellOutput(shellOutputView().result) }}</pre>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="secondary-button" @click="closeShellOutput()">Back</button>
+      <div class="flex gap-2 items-center">
+        <button type="button" class="text-action" @click="executeShellCommand(shellOutputView().item, shellOutputView().argument)" :disabled="shellRunning()">Re-run</button>
+        <button type="button" class="save-button" @click="copyShellOutput()">Copy output</button>
+      </div>
+    </div>
+  </div>
+
   <div :if="fileActionTarget()" class="editor" role="dialog" aria-modal="true" aria-label="File actions">
     <div class="dialog-header" @mousedown="nativeWindow.startDrag()">
       <h1>{{ fileActionTarget().title }}</h1>
@@ -2894,12 +3006,18 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <div :if="!aliasApplication()">
       <p :if="clipboardSnippet()" class="help">Keep this text as a reusable snippet. Clearing clipboard history or its retention limit will not remove your saved snippet.</p>
       <label for="command-kind">Type</label>
-      <select id="command-kind" x-model="kind" :disabled="clipboardSnippet()"><option value="quicklink">Quicklink</option><option value="snippet">Snippet</option></select>
+      <select id="command-kind" x-model="kind" :disabled="clipboardSnippet()"><option value="quicklink">Quicklink</option><option value="snippet">Snippet</option><option :if="shellStatus().available && shellStatus().enabled || kind() === 'shell'" value="shell">Shell command</option></select>
       <label for="command-title">Name</label>
       <input ref="commandTitle" id="command-title" x-model="title" required maxlength="120" placeholder="Something you use every day">
-      <label for="command-content">{{ kind() === 'quicklink' ? 'URL' : 'Text to copy' }}</label>
-      <textarea ref="commandContent" id="command-content" x-model="content" required maxlength="20000" rows="3" :placeholder="kind() === 'quicklink' ? 'https://example.com/search?q={query}' : 'Your reusable text'"></textarea>
-      <p class="help">{{ kind() === 'quicklink' ? 'Use {query} in the URL to include your search text.' : 'Snippets copy to your clipboard. Click a placeholder to insert it.' }}{{ kind() === 'snippet' && content().length > 0 ? ' · ' + content().length.toLocaleString() + ' / 20,000 chars' : '' }}</p>
+      <label for="command-content">{{ kind() === 'quicklink' ? 'URL' : kind() === 'shell' ? 'Shell command' : 'Text to copy' }}</label>
+      <textarea ref="commandContent" id="command-content" x-model="content" required maxlength="20000" rows="3" :placeholder="kind() === 'quicklink' ? 'https://example.com/search?q={query}' : kind() === 'shell' ? 'git status -sb' : 'Your reusable text'"></textarea>
+      <p class="help">{{ kind() === 'quicklink' ? 'Use {query} in the URL to include your search text.' : kind() === 'shell' ? 'Reviewed and saved locally (direct download only). Use {query} for a safely POSIX-quoted argument.' : 'Snippets copy to your clipboard. Click a placeholder to insert it.' }}{{ kind() === 'snippet' && content().length > 0 ? ' · ' + content().length.toLocaleString() + ' / 20,000 chars' : '' }}</p>
+      <div :if="kind() === 'shell'" class="mt-2">
+        <label for="shell-output-mode">When finished</label>
+        <select id="shell-output-mode" x-model="commandOutputMode"><option value="show">Show output in palette</option><option value="copy">Copy output to clipboard</option><option value="silent">Run silently</option></select>
+        <label class="mt-2 toggle-row"><input type="checkbox" role="switch" :checked="commandConfirm() || isDestructiveShellCommand(content())" :disabled="isDestructiveShellCommand(content())" @change="commandConfirm.set($event.target.checked)"> Ask before running</label>
+        <p :if="isDestructiveShellCommand(content())" class="help">Destructive pattern detected — Scout will always ask for confirmation before running this command.</p>
+      </div>
       <p :if="quicklinkPreview()" class="help quicklink-preview">Preview: {{ quicklinkPreview() }}</p>
       <p :if="snippetPreview()" class="help quicklink-preview">Preview: {{ snippetPreview() }}</p>
       <div :if="kind() === 'snippet'" class="placeholder-chips" role="group" aria-label="Snippet placeholders">

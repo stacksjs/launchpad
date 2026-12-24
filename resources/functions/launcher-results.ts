@@ -120,7 +120,7 @@ export function isRankable(kind: string): boolean {
 
 export function actionLabelFor(kind: string | undefined): string {
   if (kind === 'pantry') return 'Details'
-  if (kind === 'system') return 'Run'
+  if (kind === 'system' || kind === 'shell' || kind === 'workflow') return 'Run'
   if (kind === 'setup') return 'Settings'
   if (kind === 'window') return 'Switch'
   if (kind === 'password') return 'Open'
