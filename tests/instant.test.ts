@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { aspectResult, bangSearchResult, baseConversionResult, chmodResult, cidrResult, colorResults, contrastResult, crc32Hex, cronResult, dateToEpochResult, directPathResult, directUrlResult, durationResult, hashResult, httpStatusResult, instantResults, jsonResults, jwtResult, loremResult, passwordResult, percentChangeResult, portResult, queryStringResult, relativeDateResult, romanResult, sha256Hex, textAndTimeResults, unicodeResult, utilityResults, weekResult } from '../resources/functions/instant'
+import { asciiResult, aspectResult, bangSearchResult, baseConversionResult, chmodResult, cidrResult, colorMixResult, colorResults, contrastResult, crc32Hex, cronResult, dateToEpochResult, directPathResult, directUrlResult, durationResult, hashResult, httpStatusResult, instantResults, ipInfoResult, jsonResults, jwtResult, loremResult, passwordResult, percentChangeResult, portResult, queryStringResult, relativeDateResult, romanResult, semverResults, sha256Hex, signalResult, tailwindSpacingResult, textAndTimeResults, timezoneConvertResult, tokenResult, unicodeResult, utilityResults, weekResult } from '../resources/functions/instant'
 
 test('hex, rgb and hsl colors convert accurately and carry a live hex swatch', () => {
   const fromHex = colorResults('#ff3b30')
@@ -216,4 +216,36 @@ test('hashes, passwords, ports, Unicode, lorem, relative dates and HTML/reverse 
   expect(weekResult('week', new Date(2026, 0, 5, 12, 0, 0).getTime())?.content).toBe('W02')
   expect(bangSearchResult('!crates serde')?.content).toBe('https://crates.io/search?q=serde')
   expect(bangSearchResult('!hn zig')?.content).toBe('https://hn.algolia.com/?q=zig')
+})
+
+test('timezone conversion, Tailwind spacing, semver, tokens, color mix, IPv4, signals, and ASCII work offline', () => {
+  const winter = Date.UTC(2026, 0, 15, 12, 0, 0)
+  const tz = timezoneConvertResult('14:00 utc in nyc', winter)
+  expect(tz?.title).toContain('9:00 AM')
+  expect(tz?.title).toContain('New York')
+  const tzNext = timezoneConvertResult('11pm utc to tokyo', winter)
+  expect(tzNext?.title).toContain('(next day)')
+
+  expect(tailwindSpacingResult('tw 4')).toMatchObject({ title: '1rem · 16px', content: '1rem' })
+  expect(tailwindSpacingResult('tw 24px')).toMatchObject({ title: '6 (1.5rem)', content: '6' })
+
+  expect(semverResults('semver 1.2.2').map(r => r.content)).toEqual(['1.2.3', '1.3.0', '2.0.0'])
+  expect(semverResults('semver 1.2.2 minor').map(r => r.content)).toEqual(['1.3.0'])
+
+  expect(tokenResult('token 32')?.content).toMatch(/^[0-9a-f]{32}$/)
+  expect(tokenResult('nanoid 16')?.content).toHaveLength(16)
+
+  expect(colorMixResult('mix #ffffff #000000')?.content).toBe('#808080')
+  expect(colorMixResult('lighten #000000 50%')?.content).toBe('#808080')
+  expect(colorMixResult('darken #ffffff 50%')?.content).toBe('#808080')
+
+  expect(ipInfoResult('ip 192.168.1.42')).toMatchObject({ title: '192.168.1.42 · Private (RFC 1918)', content: '3232235818' })
+  expect(ipInfoResult('ip 8.8.8.8')?.title).toContain('Public IPv4')
+
+  expect(signalResult('sig 9')).toMatchObject({ title: 'SIGKILL (9)', content: 'SIGKILL' })
+  expect(signalResult('sigterm')).toMatchObject({ title: 'SIGTERM (15)', content: '15' })
+
+  expect(asciiResult('ascii 65')?.content).toBe('A')
+  expect(asciiResult('ascii A')?.content).toBe('65')
+  expect(instantResults('tw 8')[0]?.content).toBe('2rem')
 })

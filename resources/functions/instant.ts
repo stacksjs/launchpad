@@ -1462,10 +1462,321 @@ export function weekResult(raw: string, now = Date.now()): Result | null {
   }
 }
 
-/** Instant answers evaluated locally on every query before web fallback: bangs, colors, contrast, JWT, JSON, cron, HTTP, chmod, CIDR, roman, durations, hashes, passwords, ports, Unicode, lorem, relative dates, aspect ratios, percent change, query strings, date-to-epoch, ISO week, bases, timestamps, UUIDs, world clock, codecs, URLs, and paths. */
+function zoneDateParts(zone: string, utcMs: number) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(utcMs))
+  const get = (type: string) => Number(parts.find(p => p.type === type)?.value ?? 0)
+  return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour'), minute: get('minute'), second: get('second') }
+}
+
+function zoneOffsetMinutes(zone: string, utcMs: number): number {
+  const p = zoneDateParts(zone, utcMs)
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
+  return Math.round((asUtc - utcMs) / 60_000)
+}
+
+/** Natural offline timezone conversion ("3pm pst in london", "14:30 utc to tokyo"). */
+export function timezoneConvertResult(raw: string, now = Date.now()): Result | null {
+  const match = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+([a-z][a-z\s]{1,24}?)\s+(?:in|to|->|→)\s+([a-z][a-z\s]{1,24})$/i.exec(raw.trim())
+  if (!match) return null
+  let hour = Number(match[1])
+  const minute = match[2] ? Number(match[2]) : 0
+  const meridiem = match[3]?.toLowerCase()
+  if (minute < 0 || minute > 59) return null
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return null
+    if (meridiem === 'pm' && hour !== 12) hour += 12
+    if (meridiem === 'am' && hour === 12) hour = 0
+  }
+  else {
+    if (hour < 0 || hour > 23) return null
+    if (!match[2]) return null
+  }
+  const fromKey = match[4]!.trim().toLowerCase().replace(/\s+/g, ' ')
+  const toKey = match[5]!.trim().toLowerCase().replace(/\s+/g, ' ')
+  const fromZone = Object.hasOwn(worldTimeZones, fromKey) ? worldTimeZones[fromKey] : undefined
+  const toZone = Object.hasOwn(worldTimeZones, toKey) ? worldTimeZones[toKey] : undefined
+  if (!fromZone || !toZone) return null
+  try {
+    const today = zoneDateParts(fromZone.zone, now)
+    const wallUtc = Date.UTC(today.year, today.month - 1, today.day, hour, minute, 0)
+    const guess = wallUtc - zoneOffsetMinutes(fromZone.zone, now) * 60_000
+    const exactUtc = wallUtc - zoneOffsetMinutes(fromZone.zone, guess) * 60_000
+    const targetParts = zoneDateParts(toZone.zone, exactUtc)
+    const dayDiff = Math.round((Date.UTC(targetParts.year, targetParts.month - 1, targetParts.day) - Date.UTC(today.year, today.month - 1, today.day)) / 86_400_000)
+    const dayNote = dayDiff === 1 ? ' (next day)' : dayDiff === -1 ? ' (prev day)' : ''
+    const formatted = new Intl.DateTimeFormat('en-US', { timeZone: toZone.zone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(exactUtc))
+    const srcFormatted = new Intl.DateTimeFormat('en-US', { timeZone: fromZone.zone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(exactUtc))
+    return {
+      key: `instant:tzconv:${fromKey}:${toKey}:${hour}:${minute}`,
+      title: `${formatted}${dayNote} · ${toZone.label}`,
+      subtitle: `${srcFormatted} (${fromZone.label}) → ${toZone.label} · Copy time`,
+      kind: 'calculator',
+      content: formatted,
+    }
+  }
+  catch { return null }
+}
+
+/** Tailwind CSS spacing scale helper ("tw 4" -> "1rem · 16px", "tw 24px" -> "6 (1.5rem)"). */
+export function tailwindSpacingResult(raw: string): Result | null {
+  const text = raw.trim()
+  const pxMatch = /^tw\s+(\d+(?:\.\d+)?)\s*px$/i.exec(text)
+  if (pxMatch) {
+    const px = Number(pxMatch[1])
+    if (!Number.isFinite(px) || px < 0 || px > 4096) return null
+    const step = Number((px / 4).toPrecision(6))
+    const rem = Number((px / 16).toPrecision(6))
+    return {
+      key: `instant:tw:px:${px}`,
+      title: `${step} (${rem}rem)`,
+      subtitle: `Tailwind spacing · ${px}px = p-${step} / gap-${step} · Copy scale`,
+      kind: 'calculator',
+      content: String(step),
+    }
+  }
+  const stepMatch = /^tw\s+(\d+(?:\.\d+)?)$/i.exec(text)
+  if (!stepMatch) return null
+  const step = Number(stepMatch[1])
+  if (!Number.isFinite(step) || step < 0 || step > 1000) return null
+  const rem = Number((step * 0.25).toPrecision(6))
+  const px = Number((step * 4).toPrecision(6))
+  return {
+    key: `instant:tw:${step}`,
+    title: `${rem}rem · ${px}px`,
+    subtitle: `Tailwind spacing (${step}) · Copy rem`,
+    kind: 'calculator',
+    content: `${rem}rem`,
+  }
+}
+
+/** Semver bump helper ("semver 1.2.2" or "semver 1.2.2 patch"). */
+export function semverResults(raw: string): Result[] {
+  const match = /^semver\s+v?(\d{1,5})\.(\d{1,5})\.(\d{1,5})(?:\s+(patch|minor|major))?$/i.exec(raw.trim())
+  if (!match) return []
+  const major = Number(match[1])
+  const minor = Number(match[2])
+  const patch = Number(match[3])
+  const current = `${major}.${minor}.${patch}`
+  const target = match[4]?.toLowerCase()
+  const nextPatch = `${major}.${minor}.${patch + 1}`
+  const nextMinor = `${major}.${minor + 1}.0`
+  const nextMajor = `${major + 1}.0.0`
+  const all: [string, string, string][] = [
+    ['patch', nextPatch, `Patch bump · ${current} → ${nextPatch}`],
+    ['minor', nextMinor, `Minor bump · ${current} → ${nextMinor}`],
+    ['major', nextMajor, `Major bump · ${current} → ${nextMajor}`],
+  ]
+  const chosen = target ? all.filter(([kind]) => kind === target) : all
+  return chosen.map(([kind, ver, sub]) => ({
+    key: `instant:semver:${kind}:${ver}`,
+    title: ver,
+    subtitle: `${sub} · Copy version`,
+    kind: 'calculator',
+    content: ver,
+  }))
+}
+
+const nanoAlphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz-'
+
+/** Cryptographic hex API tokens and URL-safe NanoIDs ("token 32", "hexkey 64", "nanoid 21"). */
+export function tokenResult(raw: string): Result | null {
+  const text = raw.trim()
+  const nano = /^nanoid(?:\s+(\d{1,2}))?$/i.exec(text)
+  if (nano) {
+    const len = Math.max(6, Math.min(64, nano[1] ? Number(nano[1]) : 21))
+    let out = ''
+    for (let i = 0; i < len; i++) out += nanoAlphabet[cryptoRandomInt(0, nanoAlphabet.length - 1)]!
+    return {
+      key: `instant:nanoid:${len}`,
+      title: out,
+      subtitle: `NanoID (${len} chars) · Copy ID`,
+      kind: 'calculator',
+      content: out,
+    }
+  }
+  const hex = /^(?:token|hexkey)(?:\s+(\d{1,3}))?$/i.exec(text)
+  if (!hex) return null
+  const chars = Math.max(8, Math.min(128, hex[1] ? Number(hex[1]) : 32))
+  const byteCount = Math.ceil(chars / 2)
+  const buf = new Uint8Array(byteCount)
+  crypto.getRandomValues(buf)
+  const out = Array.from(buf).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, chars)
+  return {
+    key: `instant:token:${chars}`,
+    title: out,
+    subtitle: `Random hex token (${chars * 4}-bit) · Copy token`,
+    kind: 'calculator',
+    content: out,
+  }
+}
+
+/** Blend two hex colors or lighten/darken a hex color with a live swatch ("mix #fff #000 30%", "lighten #3b82f6 20%"). */
+export function colorMixResult(raw: string): Result | null {
+  const text = raw.trim()
+  const mix = /^mix\s+(#[0-9a-f]{3}|#[0-9a-f]{6})\s+(#[0-9a-f]{3}|#[0-9a-f]{6})(?:\s+(\d{1,3})%?)?$/i.exec(text)
+  if (mix) {
+    const a = parseHexRgb(mix[1]!)
+    const b = parseHexRgb(mix[2]!)
+    if (!a || !b) return null
+    const pct = Math.max(0, Math.min(100, mix[3] ? Number(mix[3]) : 50))
+    const t = pct / 100
+    const hex = rgbToHex(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+    return {
+      key: `instant:mix:${hex}`,
+      title: hex,
+      subtitle: `Color mix · ${100 - pct}% ${mix[1]!.toLowerCase()} + ${pct}% ${mix[2]!.toLowerCase()} · Copy hex`,
+      kind: 'calculator',
+      content: hex,
+      color: hex,
+    }
+  }
+  const adjust = /^(lighten|darken)\s+(#[0-9a-f]{3}|#[0-9a-f]{6})(?:\s+(\d{1,3})%?)?$/i.exec(text)
+  if (!adjust) return null
+  const base = parseHexRgb(adjust[2]!)
+  if (!base) return null
+  const op = adjust[1]!.toLowerCase()
+  const pct = Math.max(0, Math.min(100, adjust[3] ? Number(adjust[3]) : 20))
+  const t = pct / 100
+  const target = op === 'lighten' ? 255 : 0
+  const hex = rgbToHex(base[0] + (target - base[0]) * t, base[1] + (target - base[1]) * t, base[2] + (target - base[2]) * t)
+  return {
+    key: `instant:${op}:${hex}`,
+    title: hex,
+    subtitle: `${op === 'lighten' ? 'Lighten' : 'Darken'} ${adjust[2]!.toLowerCase()} by ${pct}% · Copy hex`,
+    kind: 'calculator',
+    content: hex,
+    color: hex,
+  }
+}
+
+/** IPv4 scope, 32-bit integer, and hex inspector ("ip 192.168.1.42"). */
+export function ipInfoResult(raw: string): Result | null {
+  const match = /^ip\s+(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/i.exec(raw.trim())
+  if (!match) return null
+  const octets = match.slice(1, 5).map(Number)
+  if (octets.some(o => o < 0 || o > 255)) return null
+  const [a, b, c, d] = octets as [number, number, number, number]
+  const intVal = (((a << 24) | (b << 16) | (c << 8) | d) >>> 0)
+  const hex = `0x${intVal.toString(16).toUpperCase().padStart(8, '0')}`
+  let scope = 'Public IPv4'
+  if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) scope = 'Private (RFC 1918)'
+  else if (a === 127) scope = 'Loopback (RFC 1122)'
+  else if (a === 100 && b >= 64 && b <= 127) scope = 'CGNAT / Tailscale (RFC 6598)'
+  else if (a === 169 && b === 254) scope = 'Link-Local (RFC 3927)'
+  else if (a >= 224 && a <= 239) scope = 'Multicast'
+  else if (a === 0) scope = 'This network (RFC 1122)'
+  return {
+    key: `instant:ip:${intVal}`,
+    title: `${a}.${b}.${c}.${d} · ${scope}`,
+    subtitle: `Int ${intVal} · Hex ${hex} · Copy integer`,
+    kind: 'calculator',
+    content: String(intVal),
+  }
+}
+
+const unixSignals: readonly [num: number, name: string, desc: string][] = [
+  [1, 'SIGHUP', 'Hangup / reload configuration'],
+  [2, 'SIGINT', 'Interrupt from keyboard (Ctrl+C)'],
+  [3, 'SIGQUIT', 'Quit from keyboard with core dump'],
+  [4, 'SIGILL', 'Illegal CPU instruction'],
+  [5, 'SIGTRAP', 'Trace / breakpoint trap'],
+  [6, 'SIGABRT', 'Abort signal from abort()'],
+  [9, 'SIGKILL', 'Force kill (cannot be caught or ignored)'],
+  [10, 'SIGBUS', 'Bus error (invalid memory alignment)'],
+  [11, 'SIGSEGV', 'Segmentation fault (invalid memory access)'],
+  [13, 'SIGPIPE', 'Broken pipe (write with no readers)'],
+  [14, 'SIGALRM', 'Timer alarm clock'],
+  [15, 'SIGTERM', 'Graceful termination request'],
+  [17, 'SIGSTOP', 'Stop process (cannot be caught)'],
+  [18, 'SIGTSTP', 'Terminal stop (Ctrl+Z)'],
+  [19, 'SIGCONT', 'Continue stopped process'],
+  [20, 'SIGCHLD', 'Child process stopped or terminated'],
+  [30, 'SIGUSR1', 'User-defined signal 1 (macOS)'],
+  [31, 'SIGUSR2', 'User-defined signal 2 (macOS)'],
+]
+
+/** POSIX / macOS Unix signal lookup ("sig 9", "sig 15", "sigterm", "sigkill"). */
+export function signalResult(raw: string): Result | null {
+  const text = raw.trim()
+  const byNum = /^(?:sig|signal)\s+(\d{1,2})$/i.exec(text)
+  if (byNum) {
+    const num = Number(byNum[1])
+    const found = unixSignals.find(([n]) => n === num)
+    if (!found) return null
+    return { key: `instant:sig:${found[0]}`, title: `${found[1]} (${found[0]})`, subtitle: `${found[2]} · Copy name`, kind: 'calculator', content: found[1] }
+  }
+  const byName = /^(?:(?:sig|signal)\s+)?(sig[a-z0-9]{2,6})$/i.exec(text)
+  if (!byName) return null
+  const upper = byName[1]!.toUpperCase()
+  const found = unixSignals.find(([, name]) => name === upper)
+  if (!found) return null
+  return { key: `instant:sig:${found[0]}`, title: `${found[1]} (${found[0]})`, subtitle: `${found[2]} · Copy signal number`, kind: 'calculator', content: String(found[0]) }
+}
+
+/** ASCII character <-> decimal/hex/binary lookup ("ascii 65", "ascii A"). */
+export function asciiResult(raw: string): Result | null {
+  const match = /^ascii\s+(.+)$/i.exec(raw.trim())
+  if (!match) return null
+  const token = match[1]!
+  if (/^\d{1,3}$/.test(token)) {
+    const code = Number(token)
+    if (code < 0 || code > 127) return null
+    const hex = `0x${code.toString(16).toUpperCase().padStart(2, '0')}`
+    const bin = `0b${code.toString(2).padStart(8, '0')}`
+    const glyph = code >= 32 && code <= 126 ? (code === 32 ? 'SPACE' : String.fromCharCode(code)) : `CTRL (${code})`
+    return {
+      key: `instant:ascii:${code}`,
+      title: `${glyph} (${hex})`,
+      subtitle: `ASCII Dec ${code} · ${bin} · Copy character`,
+      kind: 'calculator',
+      content: code >= 32 && code <= 126 ? String.fromCharCode(code) : hex,
+    }
+  }
+  if (token.length === 1) {
+    const code = token.charCodeAt(0)
+    if (code > 127) return null
+    const hex = `0x${code.toString(16).toUpperCase().padStart(2, '0')}`
+    const bin = `0b${code.toString(2).padStart(8, '0')}`
+    return {
+      key: `instant:ascii:ch:${code}`,
+      title: `${code} (${hex} · ${bin})`,
+      subtitle: `ASCII code for "${token}" · Copy decimal`,
+      kind: 'calculator',
+      content: String(code),
+    }
+  }
+  return null
+}
+
+/** Instant answers evaluated locally on every query before web fallback. */
 export function instantResults(query: string, options: InstantOptions = {}): Result[] {
   const bang = bangSearchResult(query)
   if (bang) return [bang]
+  const tzConv = timezoneConvertResult(query, options.now?.())
+  if (tzConv) return [tzConv]
+  const tw = tailwindSpacingResult(query)
+  if (tw) return [tw]
+  const sv = semverResults(query)
+  if (sv.length) return sv
+  const tok = tokenResult(query)
+  if (tok) return [tok]
+  const mix = colorMixResult(query)
+  if (mix) return [mix]
+  const ip = ipInfoResult(query)
+  if (ip) return [ip]
+  const sig = signalResult(query)
+  if (sig) return [sig]
+  const asc = asciiResult(query)
+  if (asc) return [asc]
   const http = httpStatusResult(query)
   if (http) return [http]
   const port = portResult(query)
