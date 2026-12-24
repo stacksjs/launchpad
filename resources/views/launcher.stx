@@ -269,21 +269,39 @@ const pantryEntries = derived(() => pantryView() === 'installed' ? managementCat
 const searchCatalog = derived(() => createPackageCatalogSearch(pantryEntries()))
 const installedPackages = derived(() => pantryResults(installedCatalog(catalog(), pantryInstalled()), items(), pantryInstalled()))
 const historyItems = derived(() => clipboardWithSources(items()))
+const historyIconPaths = derived(() => iconPrefetchPaths(historyItems()))
 const historySourceOptions = derived(() => {
   const sources = clipboardSources(historyItems())
   const chosen = historySource()
   if (chosen !== 'all' && !sources.some(source => source.id === chosen)) sources.push({ id: chosen, title: clipboardSourceName(chosen), path: '', count: 0 })
   return sources
 })
-const localItems = derived(() => [...historyItems(), ...installedPackages(), ...systemCommandResults(), ...modeResults(), ...extensionCommands()].map(item => ({ ...item, ...records()[item.key], key: item.key, id: item.id })))
+const localItems = derived(() => {
+  const recordMap = records()
+  const base = [...historyItems(), ...installedPackages(), ...systemCommandResults(), ...modeResults(), ...extensionCommands()]
+  return base.map((item) => {
+    const record = recordMap[item.key]
+    return record ? { ...item, ...record, key: item.key, id: item.id } : item
+  })
+})
 const searchLocal = derived(() => createResultSearch(localItems()))
 const searchPackages = derived(() => {
   const filter = pantryFilter()
-  const search = createResultSearch(pantryResults(pantryEntries(), items(), pantryInstalled(), filter, true).map(item => ({ ...item, ...records()[item.key], key: item.key, id: item.id })))
+  const recordMap = records()
+  const search = createResultSearch(pantryResults(pantryEntries(), items(), pantryInstalled(), filter, true).map((item) => {
+    const record = recordMap[item.key]
+    return record ? { ...item, ...record, key: item.key, id: item.id } : item
+  }))
   const candidates = searchCatalog()
   return cacheResultQueries(input => input.trim() ? search(input, 'pantry', candidates(input, { kind: filter === 'all' ? undefined : filter, limit: 50000 }).map(item => 'pantry:' + item.domain)) : search('', 'pantry'))
 })
-const githubCommands = derived(() => githubItems().map(item => ({ ...item, ...records()[item.key], key: item.key, id: item.id })))
+const githubCommands = derived(() => {
+  const recordMap = records()
+  return githubItems().map((item) => {
+    const record = recordMap[item.key]
+    return record ? { ...item, ...record, key: item.key, id: item.id } : item
+  })
+})
 // Built the first time emoji are searched, not while typing anything else.
 const emojiIndex = derived(() => createResultSearch(emojiResults(records())))
 const searchEmoji = (input, scope) => emojiIndex()(input, scope)
@@ -299,7 +317,13 @@ const resultSections = derived(() => showSuggested() && suggested().count ? [
   { index: 0, title: 'Suggested' },
   ...(allResults().length > suggested().count ? [{ index: suggested().count, title: 'Applications and commands' }] : []),
 ] : [])
-const sectionTitle = index => resultSections().find(section => section.index === index)?.title || ''
+const sectionTitle = (index) => {
+  const sections = resultSections()
+  if (!sections.length) return ''
+  if (sections[0]!.index === index) return sections[0]!.title
+  if (sections.length > 1 && sections[1]!.index === index) return sections[1]!.title
+  return ''
+}
 const presentResults = createResultPresentation()
 const results = allResults
 const gridMode = derived(() => usesGrid(category()))
@@ -517,7 +541,8 @@ effect(() => {
   const rows = visible && ['all', 'application', 'clipboard'].includes(category()) ? allResults() : []
   const priority = iconPrefetchPaths(rows, top, resultViewportHeight(), direction)
   // Warm installed apps even before the palette opens, including beyond the first page of results.
-  iconPrefetcher.update([...priority, ...iconPrefetchPaths(historyItems())])
+  const background = historyIconPaths()
+  iconPrefetcher.update(priority.length ? [...priority, ...background] : background)
 })
 onDestroy(() => iconPrefetcher.dispose())
 

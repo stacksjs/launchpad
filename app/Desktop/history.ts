@@ -35,12 +35,11 @@ export async function pruneClipboardHistory(days?: number, now = Date.now()) {
     for (const row of overflow) expired.push(row.id)
     tailId = overflow.length === page ? overflow.at(-1)!.id : 0
   }
-  for (const id of expired) await remove(id)
-}
-
-async function remove(id: number) {
-  await ClipboardEntry.destroy(id)
-  await LaunchRecord.where('key', `clipboard:${id}`).delete()
+  for (let offset = 0; offset < expired.length; offset += 200) {
+    const chunk = expired.slice(offset, offset + 200)
+    await ClipboardEntry.whereIn('id', chunk).delete()
+    await LaunchRecord.whereIn('key', chunk.map(id => `clipboard:${id}`)).delete()
+  }
 }
 
 export async function clearClipboardHistory() {

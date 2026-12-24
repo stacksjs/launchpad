@@ -83,7 +83,16 @@ export function createIconPrefetcher(options: {
   return {
     update(paths: readonly string[]) {
       if (disposed) return
-      queue = [...new Set(paths)].filter(path => path && !settled.has(path) && !active.has(path))
+      const next: string[] = []
+      const seen = new Set<string>()
+      for (let index = 0; index < paths.length; index++) {
+        const path = paths[index]!
+        if (!path || settled.has(path) || active.has(path) || seen.has(path)) continue
+        seen.add(path)
+        next.push(path)
+      }
+      if (!next.length && !queue.length) return
+      queue = next
       pump()
     },
     pause(value: boolean) {

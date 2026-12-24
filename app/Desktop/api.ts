@@ -26,9 +26,15 @@ import { asidePath, databaseSidecars, isPermissionDeniedError, isSchemaConflict,
  * Only that one failure is recovered from. A full disk or an unwritable path still throws, because losing the store
  * would be the wrong answer to either.
  */
+function configureDatabasePragmas(db: Database) {
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000;')
+}
+
 function openDatabase(path: string): { db: Database, setAside: string } {
   try {
-    return { db: openNativeDatabase({ path, models }), setAside: '' }
+    const db = openNativeDatabase({ path, models })
+    configureDatabasePragmas(db)
+    return { db, setAside: '' }
   }
   catch (reason) {
     if (!isSchemaConflict(reason)) throw reason
@@ -36,7 +42,9 @@ function openDatabase(path: string): { db: Database, setAside: string } {
     renameSync(path, movedTo)
     // A journal left from the old store would be replayed against the new one.
     for (const suffix of databaseSidecars) if (existsSync(path + suffix)) renameSync(path + suffix, movedTo + suffix)
-    return { db: openNativeDatabase({ path, models }), setAside: movedTo }
+    const db = openNativeDatabase({ path, models })
+    configureDatabasePragmas(db)
+    return { db, setAside: movedTo }
   }
 }
 
@@ -84,23 +92,37 @@ export const shutdown = async () => {
   }
 }
 
+let cachedAppsRef: unknown = null
+let cachedAppsBody = ''
+const privateJsonHeaders = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, no-store' }
+
 export default async function handle(request: Request): Promise<Response | null> {
   const update = await updates(request)
   if (update) return update
-  const pathname = new URL(request.url).pathname
+  const url = new URL(request.url)
+  const pathname = url.pathname
   const pantry = await pantryApi(request, { onJobs: activityApi.recordPantryJobs })
   if (pantry) return pantry
   if (pathname === '/api/startup' && request.method === 'GET')
     return Response.json({ databaseSetAside, notice: databaseSetAside ? recoveryNotice(databaseSetAside) : '' }, { headers: { 'cache-control': 'private, no-store' } })
-  if (pathname === '/api/applications' && request.method === 'GET')
-    return Response.json({ data: await installedApplications() }, { headers: { 'cache-control': 'private, no-store' } })
+  if (pathname === '/api/applications' && request.method === 'GET') {
+    const apps = await installedApplications()
+    if (apps !== cachedAppsRef) {
+      cachedAppsRef = apps
+      cachedAppsBody = JSON.stringify({ data: apps })
+    }
+    return new Response(cachedAppsBody, { headers: privateJsonHeaders })
+  }
   const applicationLaunch = await applicationLaunchApi(request)
   if (applicationLaunch) return applicationLaunch
   if (pathname === '/api/clipboard-history' && request.method === 'DELETE') {
     await clearClipboardHistory()
     return new Response(null, { status: 204 })
   }
-  if (pathname === '/api/clipboard-entries' && request.method === 'GET') await pruneClipboardHistory()
+  if (pathname === '/api/clipboard-entries' && request.method === 'GET') {
+    const page = url.searchParams.get('page')
+    if (!page || page === '1') await pruneClipboardHistory()
+  }
   const rates = await ratesApi(request)
   if (rates) return rates
   const files = await filesApi(request)

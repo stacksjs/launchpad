@@ -7,6 +7,8 @@ import type { Result } from '../../resources/functions/search'
 import { readApplicationMetadata } from '@stacksjs/desktop/application-metadata'
 import { applicationSearchAliases } from '../../resources/functions/application-aliases'
 
+const appCollator = new Intl.Collator()
+
 /** One unreadable bundle falls back to its filename instead of failing the whole scan. */
 function readMetadata(path: string): ReturnType<typeof readApplicationMetadata> {
   try { return readApplicationMetadata(path) }
@@ -92,7 +94,7 @@ export function createApplicationDiscovery(roots = ['/Applications', '/System/Ap
         watcher.close()
         watchers.delete(path)
       }
-      const sorted = [...apps.values()].sort((a, b) => a.title.localeCompare(b.title) || a.key.localeCompare(b.key))
+      const sorted = [...apps.values()].sort((a, b) => appCollator.compare(a.title, b.title) || appCollator.compare(a.key, b.key))
       if (closed) {
         for (const watcher of watchers.values()) watcher.close()
         watchers.clear()
