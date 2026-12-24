@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { asciiResult, aspectResult, bangSearchResult, baseConversionResult, chmodResult, cidrResult, clampResult, colorMixResult, colorResults, contrastResult, crc32Hex, cronResult, dateToEpochResult, diceResult, directPathResult, directUrlResult, durationResult, hashResult, httpStatusResult, instantResults, ipInfoResult, jsonResults, jwtResult, loremResult, mimeResult, passwordResult, percentChangeResult, portResult, queryStringResult, regexResult, relativeDateResult, romanResult, semverResults, sha256Hex, signalResult, tailwindSpacingResult, textAndTimeResults, timezoneConvertResult, tokenResult, transferTimeResult, unicodeResult, utilityResults, weekResult } from '../resources/functions/instant'
+import { asciiResult, aspectResult, bangSearchResult, baseConversionResult, bytesResult, chmodResult, cidrResult, clampResult, colorMixResult, colorResults, compoundResult, contrastResult, crc32Hex, cronResult, cssColorResult, dateToEpochResult, diceResult, directPathResult, directUrlResult, durationResult, hashResult, httpStatusResult, instantResults, ipInfoResult, jsonResults, jwtResult, loremResult, mimeResult, passwordResult, percentChangeResult, portResult, queryStringResult, readtimeResult, regexResult, relativeDateResult, romanResult, semverResults, sha256Hex, signalResult, tailwindSpacingResult, textAndTimeResults, timezoneConvertResult, tokenResult, transferTimeResult, ulidResult, unicodeResult, utilityResults, weekResult } from '../resources/functions/instant'
 
 test('hex, rgb and hsl colors convert accurately and carry a live hex swatch', () => {
   const fromHex = colorResults('#ff3b30')
@@ -259,4 +259,16 @@ test('timezone conversion, Tailwind spacing, semver, tokens, color mix, IPv4, si
   expect(diceResult('coin', () => 0)?.content).toBe('Heads')
   expect(regexResult('regex /\\d+/g order 42 item 99')?.content).toBe('42, 99')
   expect(regexResult('regex /(a+)+/ aaaaa')).toBeNull()
+
+  expect(ulidResult('ulid', 1700000000000)?.content).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/)
+  expect(bytesResult('bytes 1048576')).toMatchObject({ title: '1 MiB (1.049 MB)', content: '1 MiB' })
+  expect(compoundResult('compound 10000 7% 10y')?.content).toBe('19671.51')
+  expect(readtimeResult('readtime 1500')?.content).toBe('7 min')
+  expect(cssColorResult('css rebeccapurple')).toMatchObject({ content: '#663399', color: '#663399' })
+  expect(textAndTimeResults('const hello world')[0]?.content).toBe('HELLO_WORLD')
+  expect(textAndTimeResults('dot hello world')[0]?.content).toBe('hello.world')
+  expect(textAndTimeResults('path hello world')[0]?.content).toBe('hello/world')
+  expect(textAndTimeResults('jsonstr hello "world"')[0]?.content).toBe('"hello \\"world\\""')
+  expect(textAndTimeResults('sort c, a, b')[0]?.content).toBe('a, b, c')
+  expect(textAndTimeResults('unique a, b, a, c')[0]?.content).toBe('a, b, c')
 })

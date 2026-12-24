@@ -673,7 +673,7 @@ export function textAndTimeResults(raw: string, options: InstantOptions = {}): R
     }]
   }
 
-  const codec = /^(base64|b64|b64decode|unbase64|urlencode|urldecode|htmlencode|htmldecode|hex|unhex|reverse|slug|kebab|camel|snake|pascal|title|len|count|upper|lower)\s+([\s\S]+)$/i.exec(text)
+  const codec = /^(base64|b64|b64decode|unbase64|urlencode|urldecode|htmlencode|htmldecode|hex|unhex|reverse|jsonstr|sort|unique|slug|kebab|camel|snake|pascal|const|dot|path|title|len|count|upper|lower)\s+([\s\S]+)$/i.exec(text)
   if (codec) {
     const op = codec[1]!.toLowerCase()
     const payload = codec[2]!
@@ -767,6 +767,40 @@ export function textAndTimeResults(raw: string, options: InstantOptions = {}): R
       if (words.length) {
         const out = words.map(word => word.toLowerCase()).join('_')
         return [{ key: 'instant:snake', title: out, subtitle: 'snake_case · Copy result', kind: 'calculator', content: out }]
+      }
+    }
+    if (op === 'const') {
+      const words = splitCaseWords(payload)
+      if (words.length) {
+        const out = words.map(word => word.toUpperCase()).join('_')
+        return [{ key: 'instant:const', title: out, subtitle: 'CONSTANT_CASE · Copy result', kind: 'calculator', content: out }]
+      }
+    }
+    if (op === 'dot') {
+      const words = splitCaseWords(payload)
+      if (words.length) {
+        const out = words.map(word => word.toLowerCase()).join('.')
+        return [{ key: 'instant:dot', title: out, subtitle: 'dot.case · Copy result', kind: 'calculator', content: out }]
+      }
+    }
+    if (op === 'path') {
+      const words = splitCaseWords(payload)
+      if (words.length) {
+        const out = words.map(word => word.toLowerCase()).join('/')
+        return [{ key: 'instant:path', title: out, subtitle: 'path/case · Copy result', kind: 'calculator', content: out }]
+      }
+    }
+    if (op === 'jsonstr') {
+      const out = JSON.stringify(payload)
+      return [{ key: 'instant:jsonstr', title: out, subtitle: 'JSON string literal · Copy result', kind: 'calculator', content: out }]
+    }
+    if (op === 'sort' || op === 'unique') {
+      const sep = payload.includes(',') ? ',' : /\s+/
+      const items = payload.split(sep).map(s => s.trim()).filter(Boolean)
+      if (items.length >= 2) {
+        const list = op === 'unique' ? Array.from(new Set(items)) : [...items].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+        const out = list.join(payload.includes(',') ? ', ' : ' ')
+        return [{ key: `instant:${op}`, title: out, subtitle: `${op === 'unique' ? `Deduplicated (${list.length} unique)` : `Sorted (${list.length} items)`} · Copy result`, kind: 'calculator', content: out }]
       }
     }
     if (op === 'title') {
@@ -1952,6 +1986,165 @@ export function regexResult(raw: string): Result | null {
   catch { return null }
 }
 
+const crockford32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+/** Cryptographically valid 26-character Crockford Base32 ULID ("ulid"). */
+export function ulidResult(raw: string, now = Date.now()): Result | null {
+  if (!/^ulid$/i.test(raw.trim())) return null
+  let ts = Math.max(0, Math.floor(now))
+  const timeChars = new Array<string>(10)
+  for (let i = 9; i >= 0; i--) {
+    timeChars[i] = crockford32[ts % 32]!
+    ts = Math.floor(ts / 32)
+  }
+  const randBytes = new Uint8Array(16)
+  crypto.getRandomValues(randBytes)
+  let randChars = ''
+  for (let i = 0; i < 16; i++) randChars += crockford32[randBytes[i]! & 31]!
+  const id = timeChars.join('') + randChars
+  return {
+    key: 'instant:ulid',
+    title: id,
+    subtitle: 'ULID (time-ordered, Crockford Base32) · Copy ID',
+    kind: 'calculator',
+    content: id,
+  }
+}
+
+/** Human-readable byte formatter ("bytes 1048576", "bytes 1536000000"). */
+export function bytesResult(raw: string): Result | null {
+  const match = /^bytes\s+(\d{1,16})$/i.exec(raw.trim())
+  if (!match) return null
+  const n = Number(match[1])
+  if (!Number.isFinite(n) || n < 0) return null
+  const fmt = (value: number, base: number, units: readonly string[]) => {
+    let v = value
+    let u = 0
+    while (v >= base && u < units.length - 1) {
+      v /= base
+      u++
+    }
+    return `${Number(v.toPrecision(4))} ${units[u]}`
+  }
+  const iec = fmt(n, 1024, ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'])
+  const si = fmt(n, 1000, ['B', 'KB', 'MB', 'GB', 'TB', 'PB'])
+  return {
+    key: `instant:bytes:${n}`,
+    title: iec === si ? iec : `${iec} (${si})`,
+    subtitle: `${n.toLocaleString()} bytes · Copy binary size`,
+    kind: 'calculator',
+    content: iec,
+  }
+}
+
+/** Compound interest quick calculator ("compound 10000 7% 10y"). */
+export function compoundResult(raw: string): Result | null {
+  const match = /^compound\s+\$?([\d,]+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%?\s+(\d+(?:\.\d+)?)\s*(?:y|yr|yrs|years?)?$/i.exec(raw.trim())
+  if (!match || !/\d/.test(match[1]!)) return null
+  const principal = Number(match[1]!.replaceAll(',', ''))
+  const ratePct = Number(match[2])
+  const years = Number(match[3])
+  if (!(principal > 0) || ratePct < 0 || ratePct > 1000 || years < 0 || years > 200) return null
+  const finalVal = principal * ((1 + ratePct / 100) ** years)
+  if (!Number.isFinite(finalVal)) return null
+  const gain = finalVal - principal
+  const gainPct = ((gain / principal) * 100).toFixed(1)
+  const formatted = finalVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return {
+    key: `instant:compound:${principal}:${ratePct}:${years}`,
+    title: `$${formatted} (+${gainPct}%)`,
+    subtitle: `$${principal.toLocaleString()} at ${ratePct}% for ${years}y (+$${gain.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) · Copy total`,
+    kind: 'calculator',
+    content: finalVal.toFixed(2),
+  }
+}
+
+/** Reading & speaking time estimator ("readtime 1500"). */
+export function readtimeResult(raw: string): Result | null {
+  const match = /^(?:readtime|reading\s+time)\s+(\d{1,7})(?:\s+words?)?$/i.exec(raw.trim())
+  if (!match) return null
+  const words = Number(match[1])
+  if (words <= 0) return null
+  const readMins = Math.max(1, Math.round(words / 220))
+  const speakMins = Math.max(1, Math.round(words / 150))
+  return {
+    key: `instant:readtime:${words}`,
+    title: `${readMins} min read · ${speakMins} min speaking`,
+    subtitle: `${words.toLocaleString()} words (220 wpm read / 150 wpm speak) · Copy read time`,
+    kind: 'calculator',
+    content: `${readMins} min`,
+  }
+}
+
+const cssNamedColors: Record<string, string> = {
+  black: '#000000',
+  white: '#ffffff',
+  red: '#ff0000',
+  green: '#008000',
+  blue: '#0000ff',
+  yellow: '#ffff00',
+  cyan: '#00ffff',
+  magenta: '#ff00ff',
+  gray: '#808080',
+  grey: '#808080',
+  silver: '#c0c0c0',
+  maroon: '#800000',
+  olive: '#808000',
+  lime: '#00ff00',
+  aqua: '#00ffff',
+  teal: '#008080',
+  navy: '#000080',
+  fuchsia: '#ff00ff',
+  purple: '#800080',
+  orange: '#ffa500',
+  pink: '#ffc0cb',
+  coral: '#ff7f50',
+  crimson: '#dc143c',
+  tomato: '#ff6347',
+  gold: '#ffd700',
+  indigo: '#4b0082',
+  violet: '#ee82ee',
+  plum: '#dda0dd',
+  salmon: '#fa8072',
+  khaki: '#f0e68c',
+  turquoise: '#40e0d0',
+  orchid: '#da70d6',
+  chocolate: '#d2691e',
+  sienna: '#a0522d',
+  ivory: '#fffff0',
+  beige: '#f5f5dc',
+  linen: '#faf0e6',
+  lavender: '#e6e6fa',
+  mintcream: '#f5fffa',
+  slategray: '#708090',
+  slateblue: '#6a5acd',
+  steelblue: '#4682b4',
+  dodgerblue: '#1e90ff',
+  cornflowerblue: '#6495ed',
+  rebeccapurple: '#663399',
+  mediumseagreen: '#3cb371',
+  darkorange: '#ff8c00',
+  hotpink: '#ff69b4',
+}
+
+/** Named CSS color lookup with live swatch ("css rebeccapurple", "css coral"). */
+export function cssColorResult(raw: string): Result | null {
+  const match = /^css\s+([a-z]{3,20})$/i.exec(raw.trim())
+  if (!match) return null
+  const name = match[1]!.toLowerCase()
+  const hex = Object.hasOwn(cssNamedColors, name) ? cssNamedColors[name] : undefined
+  if (!hex) return null
+  const rgb = parseHexRgb(hex)!
+  return {
+    key: `instant:csscolor:${name}`,
+    title: `${hex} · rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`,
+    subtitle: `CSS named color "${name}" · Copy hex`,
+    kind: 'calculator',
+    content: hex,
+    color: hex,
+  }
+}
+
 /** Instant answers evaluated locally on every query before web fallback. */
 export function instantResults(query: string, options: InstantOptions = {}): Result[] {
   const bang = bangSearchResult(query)
@@ -1962,8 +2155,18 @@ export function instantResults(query: string, options: InstantOptions = {}): Res
   if (tw) return [tw]
   const sv = semverResults(query)
   if (sv.length) return sv
+  const ulid = ulidResult(query, options.now?.())
+  if (ulid) return [ulid]
   const tok = tokenResult(query)
   if (tok) return [tok]
+  const bytes = bytesResult(query)
+  if (bytes) return [bytes]
+  const comp = compoundResult(query)
+  if (comp) return [comp]
+  const rt = readtimeResult(query)
+  if (rt) return [rt]
+  const cssCol = cssColorResult(query)
+  if (cssCol) return [cssCol]
   const mix = colorMixResult(query)
   if (mix) return [mix]
   const ip = ipInfoResult(query)
