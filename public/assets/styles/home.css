@@ -17,14 +17,14 @@
   --bento-pane-2: #edf3fb;
   --bento-pane-border: rgba(20, 34, 56, 0.06);
   --bento-ink: #142238;
-  --bento-muted: rgba(20, 34, 56, 0.62);
+  --bento-muted: rgba(20, 34, 56, 0.74);
   --bento-soft: rgba(20, 34, 56, 0.05);
   --bento-soft-hover: rgba(20, 34, 56, 0.09);
   --term-surface: #0d1524;
   --term-surface-2: #141f33;
   --term-border: rgba(232, 237, 247, 0.11);
   --term-text: #e6ecf8;
-  --term-muted: rgba(214, 224, 245, 0.62);
+  --term-muted: rgba(214, 224, 245, 0.74);
   --pill-primary-bg: #215ccf;
   --pill-primary-fg: #f8fafd;
   --pill-primary-disc-bg: rgba(248, 250, 253, 0.18);
@@ -40,14 +40,14 @@
   --bento-pane-2: #162134;
   --bento-pane-border: rgba(232, 237, 247, 0.06);
   --bento-ink: #eff5ff;
-  --bento-muted: rgba(226, 235, 249, 0.6);
+  --bento-muted: rgba(226, 235, 249, 0.74);
   --bento-soft: rgba(232, 237, 247, 0.06);
   --bento-soft-hover: rgba(232, 237, 247, 0.11);
   --term-surface: #0b1220;
   --term-surface-2: #131e31;
   --term-border: rgba(232, 237, 247, 0.11);
   --term-text: #eaf0fb;
-  --term-muted: rgba(214, 224, 245, 0.6);
+  --term-muted: rgba(214, 224, 245, 0.74);
   --pill-primary-bg: #eff5ff;
   --pill-primary-fg: #0b1220;
   --pill-primary-disc-bg: rgba(11, 18, 32, 0.12);
@@ -57,8 +57,8 @@ body[data-home-bento='true'] {
   background: var(--bento-canvas);
 }
 
-/* Scroll-triggered frosted floating header on the home page. */
-html[data-home-nav='ready'] body[data-home-bento='true'] .site-nav {
+/* Scroll-triggered frosted floating header on the home page (fixed from first paint to prevent CLS). */
+body[data-home-bento='true'] .site-nav {
   position: fixed;
   top: 0;
   left: 0;
@@ -73,7 +73,7 @@ html[data-home-nav='ready'] body[data-home-bento='true'] .site-nav {
 }
 
 html[data-home-nav='ready'][data-home-nav-visible='true'] body[data-home-bento='true'] .site-nav,
-html[data-home-nav='ready'] body[data-home-bento='true'] .site-nav:focus-within {
+body[data-home-bento='true'] .site-nav:focus-within {
   transform: translateY(0);
   opacity: 1;
   pointer-events: auto;
@@ -1654,7 +1654,7 @@ html[data-home-nav='ready'] body[data-home-bento='true'] .site-nav:focus-within 
 
 .dx-pane-badge {
   margin-left: auto;
-  color: rgba(214, 224, 245, 0.5);
+  color: rgba(214, 224, 245, 0.74);
 }
 
 .dx-pane-body {
@@ -1677,7 +1677,7 @@ html[data-home-nav='ready'] body[data-home-bento='true'] .site-nav:focus-within 
 .dx-line--cmd { color: #eff5ff; font-weight: 560; }
 .dx-line--ok { color: #86efac; }
 .dx-line--info { color: #93c5fd; }
-.dx-line--dim { color: rgba(214, 224, 245, 0.56); }
+.dx-line--dim { color: rgba(214, 224, 245, 0.74); }
 .dx-line--tree { color: #dbe8ff; }
 .dx-line--diff-add {
   padding: 0.14rem 0.55rem;
@@ -1690,7 +1690,7 @@ html[data-home-nav='ready'] body[data-home-bento='true'] .site-nav:focus-within 
   margin-left: auto;
   font-style: normal;
   font-size: 0.72rem;
-  color: rgba(214, 224, 245, 0.5);
+  color: rgba(214, 224, 245, 0.74);
 }
 
 /* ── Band 6: 12-Column Feature Bento Grid (#features) ──────────── */

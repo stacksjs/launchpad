@@ -84,16 +84,29 @@ function imageMimeType(url: string): string {
 function polishBlogHtml(outDir: string, baseUrl: string): void {
   const origin = baseUrl.replace(/\/+$/, '')
   const brand = '<a href="/" class="BPNavBarTitle" aria-label="Scout home"><img src="/images/scout.svg" width="34" height="34" alt="" class="BPNavBarTitle-logo"><span class="BPNavBarTitle-text">Scout</span></a>'
+  const iconLinks = [
+    '  <link rel="icon" href="/images/scout.svg" type="image/svg+xml" sizes="any">',
+    '  <link rel="icon" href="/images/scout.png" type="image/png">',
+  ].join('\n')
   const rssLink = `  <link rel="alternate" type="application/rss+xml" title="${escapeHtml(blogConfig.title)}" href="${escapeHtml(`${origin}/blog/feed.xml`)}">`
   const jsonLink = `  <link rel="alternate" type="application/feed+json" title="${escapeHtml(blogConfig.title)} (JSON)" href="${escapeHtml(`${origin}/blog/feed.json`)}">`
   for (const file of htmlFiles(outDir)) {
     const source = readFileSync(file, 'utf8')
+    let seenViewport = false
     let updated = source
       .replace(/<a href="\/" class="BPNavBarTitle">[\s\S]*?<\/a>/, brand)
       .replace(/<button class="BPNavBarSearch"[\s\S]*?<\/button>/, '')
       .replace(/<div class="BPSocialLinks">[\s\S]*?<\/div>\s*(?=<button class="BPNavToggle")/, '')
       .replace(/<!-- Search overlay -->[\s\S]*?<div class="BPSearch"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/, '')
+      .replace(/[ \t]*<link rel="preconnect" href="https:\/\/fonts\.(?:googleapis|gstatic)\.com"[^>]*>\n?/g, '')
+      .replace(/[ \t]*<link href="https:\/\/fonts\.googleapis\.com\/css2\?[^"]*" rel="stylesheet">\n?/g, '')
+      .replace(/[ \t]*<meta name="viewport"[^>]*>\n?/g, (match) => {
+        if (seenViewport) return ''
+        seenViewport = true
+        return match
+      })
     const missingLinks = [
+      updated.includes('rel="icon"') ? '' : iconLinks,
       updated.includes('application/rss+xml') ? '' : rssLink,
       updated.includes('application/feed+json') ? '' : jsonLink,
     ].filter(Boolean).join('\n')

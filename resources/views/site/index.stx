@@ -27,9 +27,15 @@ const siteUrl = 'https://scout.stacksjs.com'
 const pageTitle = 'Scout | Keyboard launcher for Mac'
 const pageDescription = 'Scout is a free native Mac launcher with macOS 26 Liquid Glass. Open apps, run 40+ offline tools, search GitHub, revisit local clipboard history, and install packages with Pantry.'
 
+const minifyCss = (css: string) => css
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/\s+/g, ' ')
+  .replace(/\s*([{}:;,>~])\s*/g, (_, ch: string) => ch)
+  .replace(/;}/g, '}')
+  .trim()
 const marketingCss = readFileSync(join(process.cwd(), 'public/assets/styles/marketing.css'), 'utf8')
 const homeCss = readFileSync(join(process.cwd(), 'public/assets/styles/home.css'), 'utf8')
-const inlineStyles = `<style>${marketingCss}\n${homeCss}</style>`
+const inlineStyles = `<style>${minifyCss(`${marketingCss}\n${homeCss}`)}</style>`
 
 const jsonLdScript = buildScoutJsonLdScript(siteUrl, pageDescription)
 
@@ -403,7 +409,8 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
           <span class="hero-dock-item"><i class="i-hugeicons-package"></i></span>
         </div>
 
-        <label for="hero-pause" class="hero-pause-btn" title="Pause or resume hero animation" aria-label="Pause or resume hero animation">
+        <label for="hero-pause" class="hero-pause-btn" title="Pause or resume hero animation">
+          <span class="sr-only">Pause or resume hero animation</span>
           <i class="hero-pause-icon i-hugeicons-pause" aria-hidden="true"></i>
           <i class="hero-play-icon i-hugeicons-play" aria-hidden="true"></i>
         </label>
@@ -533,7 +540,7 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
           </div>
         </div>
 
-        <div class="target-pills" role="tablist" aria-label="Scout modes">
+        <div class="target-pills" role="group" aria-label="Scout modes">
           @foreach (modeTargets as mode)
             <label class="target-pill" for="{{ mode.id }}">
               <i class="{{ mode.icon }}" aria-hidden="true"></i>
@@ -647,7 +654,7 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
         <div class="dx-left">
           <h2 id="dx-heading" class="dx-title">From first install to daily muscle memory.</h2>
 
-          <div class="dx-accordion" role="tablist" aria-label="Scout keyboard and Pantry workflow steps">
+          <div class="dx-accordion" role="group" aria-label="Scout keyboard and Pantry workflow steps">
             @foreach (dxItems as item)
               <div class="dx-step">
                 <label class="dx-step-trigger" for="{{ item.id }}">

@@ -39,14 +39,14 @@ const config: BlogConfig = {
   nav: [
     { text: 'Home', link: '/' },
     { text: 'Blog', link: '/blog' },
-    { text: 'GitHub', link: 'https://github.com/stacksjs/launchpad' },
-    { text: 'Download', link: 'https://github.com/stacksjs/launchpad/releases/latest' },
+    { text: 'GitHub', link: 'https://github.com/stacksjs/scout' },
+    { text: 'Download', link: 'https://github.com/stacksjs/scout/releases/latest' },
   ],
   themes: ['light', 'dark'],
   defaultTheme: 'light',
   colophon: 'Scout · Built with <a href="https://stacksjs.com">Stacks</a> · <a href="/blog/feed.xml">RSS</a>',
   social: {
-    github: 'stacksjs/launchpad',
+    github: 'stacksjs/scout',
   },
   theme: {
     primaryColor: '#215ccf',

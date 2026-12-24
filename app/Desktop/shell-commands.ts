@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { toAttrs } from '@stacksjs/orm/define-model'
 import AppPreference from '../Models/AppPreference'
@@ -57,7 +58,8 @@ export async function executeReviewedShell(script: string, options: { timeoutMs?
   const maxBytes = options.maxBytes ?? maxStreamBytes
   const started = performance.now()
   let timedOut = false
-  const proc = Bun.spawn(['/bin/zsh', '-c', script], {
+  const shellBin = existsSync('/bin/zsh') ? '/bin/zsh' : '/bin/sh'
+  const proc = Bun.spawn([shellBin, '-c', script], {
     cwd: options.cwd ?? homedir(),
     stdout: 'pipe',
     stderr: 'pipe',
