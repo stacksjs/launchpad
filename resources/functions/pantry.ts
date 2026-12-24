@@ -1,8 +1,7 @@
 import { keychain } from '@stacksjs/desktop/browser'
 import { PantryDesktopClient, PantryDesktopError } from 'ts-pantry/desktop'
 import type { DesktopInstalledPackage, DesktopInstallJob } from 'ts-pantry/desktop'
-import { createPackageCatalogSearch } from 'ts-pantry/catalog'
-import type { PackageCatalogEntry } from 'ts-pantry/catalog'
+import type { PackageCatalogEntry, PackageKind } from 'ts-pantry/catalog'
 import type { Result } from './search'
 
 export type { PackageCatalogEntry, DesktopInstalledPackage, DesktopInstallJob }
@@ -44,7 +43,50 @@ export async function installPantry(domain: string, requestId: string): Promise<
 export async function pantryJob(id: string): Promise<DesktopInstallJob> { return await client().job(id) }
 
 const identity = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
-export { createPackageCatalogSearch }
+const catalogCollator = new Intl.Collator()
+const catalogNonAscii = /[^\x00-\x7F]/
+const foldCatalogText = (value: string) => catalogNonAscii.test(value) ? value.toLocaleLowerCase() : value.toLowerCase()
+
+/**
+ * Local catalog search with zero bundled static-catalog overhead. Importing runtime helpers from `ts-pantry/catalog`
+ * pulls the entire ~900 KB offline catalog JSON into the client WebView bundle even though Scout loads the catalog
+ * from `/api/pantry/catalog`.
+ */
+export function createPackageCatalogSearch(entries: readonly PackageCatalogEntry[]) {
+  const prepared = entries.map((entry) => {
+    const names = [entry.name, entry.domain, ...entry.aliases, ...entry.programs].map(foldCatalogText)
+    const haystack = `${names.join('\0')}\0${foldCatalogText(entry.description)}`
+    return { entry, names, haystack }
+  }).sort((a, b) => catalogCollator.compare(a.entry.name, b.entry.name))
+  return (query: string, options: { kind?: PackageKind, limit?: number } = {}): PackageCatalogEntry[] => {
+    const normalized = foldCatalogText(query).trim()
+    const words = normalized ? normalized.split(/\s+/) : []
+    const requested = Number.isFinite(options.limit ?? 100) ? Math.floor(options.limit ?? 100) : 100
+    const limit = Math.min(50000, Math.max(1, requested))
+    const exact: PackageCatalogEntry[] = []
+    const rest: PackageCatalogEntry[] = []
+    const kind = options.kind
+    for (let index = 0; index < prepared.length; index++) {
+      const item = prepared[index]!
+      if (kind && item.entry.kind !== kind) continue
+      if (words.length) {
+        let matched = true
+        for (let w = 0; w < words.length; w++) {
+          if (!item.haystack.includes(words[w]!)) {
+            matched = false
+            break
+          }
+        }
+        if (!matched) continue
+      }
+      if (normalized && item.names.includes(normalized)) exact.push(item.entry)
+      else if (rest.length < limit) rest.push(item.entry)
+    }
+    if (!exact.length) return rest.length > limit ? rest.slice(0, limit) : rest
+    const remaining = limit - exact.length
+    return remaining > 0 ? exact.concat(rest.slice(0, remaining)) : exact.slice(0, limit)
+  }
+}
 export function installedCatalog(catalog: readonly PackageCatalogEntry[], installed: DesktopInstalledPackage[]): PackageCatalogEntry[] {
   const apps = new Set(catalog.filter(entry => entry.kind === 'app').map(entry => entry.domain))
   const names = new Set(installed.filter(item => !apps.has(item.name) || item.applicationPath).map(item => item.name))
