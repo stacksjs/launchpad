@@ -35,7 +35,7 @@ import { createLatest } from '../functions/sources'
 import { builtInTheme, builtInThemes, parseThemeDocument, readStoredTheme, readThemeFont, resolveThemeSelection, serializeTheme, themeFontVariables, themeTokens, themeVariables } from '../functions/theme'
 import { formatShortcut, launcherShortcut, normalizeShortcut, shortcutError, shortcutFromEvent } from '../functions/shortcuts'
 import { largeTypeFontSize, largeTypeText, minLargeTypeSize } from '../functions/large-type'
-import { detailFor, detailOutline, parseInline } from '../functions/detail'
+import { detailFor, detailOutline, detailStats, parseInline, parseTaskItem } from '../functions/detail'
 import { snippetPlaceholders } from '../functions/snippets'
 import { gridColumns, gridScrollTop, gridTarget, gridTileSize, gridWindow, usesGrid } from '../functions/grid'
 import { vaultResults } from '../functions/passwords'
@@ -1358,6 +1358,40 @@ async function copyDetail() {
   }
   catch (reason) { fail(reason) }
 }
+async function copyCodeBlock(code) {
+  if (!code) return
+  try { await clipboard.writeText(code); showToast('Code copied') }
+  catch (reason) { fail(reason) }
+}
+const queryHistory: string[] = []
+let queryHistoryIndex = -1
+let queryDraft = ''
+function recordQueryHistory(raw) {
+  const value = (raw || '').trim()
+  queryHistoryIndex = -1
+  queryDraft = ''
+  if (!value) return
+  const existing = queryHistory.indexOf(value)
+  if (existing >= 0) queryHistory.splice(existing, 1)
+  queryHistory.unshift(value)
+  if (queryHistory.length > 20) queryHistory.length = 20
+}
+function recallQueryHistory(direction) {
+  if (!queryHistory.length) return
+  if (direction === -1) {
+    if (queryHistoryIndex === -1) queryDraft = query()
+    const next = Math.min(queryHistory.length - 1, queryHistoryIndex + 1)
+    queryHistoryIndex = next
+    query.set(queryHistory[next]!)
+  }
+  else {
+    if (queryHistoryIndex === -1) return
+    const next = queryHistoryIndex - 1
+    queryHistoryIndex = next
+    query.set(next < 0 ? queryDraft : queryHistory[next]!)
+  }
+  void nextTick(() => search.current?.focus())
+}
 function cycleCategory(step) { chooseCategory(nextCategory(category(), step)) }
 
 /**
@@ -1495,6 +1529,7 @@ const searchPlaceholder = derived(() => {
 })
 const paletteShortcutReference = [
   ['Move selection up / down', '↑ ↓ · ⌃ P / ⌃ N'],
+  ['Recall previous search', '⌥ ↑ / ⌥ ↓'],
   ['Quick run visible rows 1–9', '⌘ 1–9'],
   ['Enter mode, folder, or chain math', '⇥'],
   ['Quick copy without closing', '⌘ C'],
@@ -1510,6 +1545,7 @@ const paletteShortcutReference = [
   ['New command', '⌘ N'],
   ['Delete saved item', '⇧⌘ ⌫'],
   ['Switch modes', '⌘ [ / ⌘ ]'],
+  ['Keyboard shortcuts cheatsheet', '⌘ /'],
   ['Open Settings', '⌘ ,'],
 ]
 const currentMode = derived(() => modeById(category()))
@@ -1555,6 +1591,7 @@ async function runShortcut(commandId) {
 }
 async function run(item = active()) {
   if (!item || saving()) return
+  recordQueryHistory(query())
   if (item.kind === 'pantry') {
     packageError.set('')
     packageDetail.set(item)
@@ -1775,8 +1812,14 @@ function key(event) {
     return
   }
   if (event.metaKey && event.key === ',') { event.preventDefault(); if (settings()) closeSettings(); else openSettings(); return }
+  if (event.metaKey && event.key === '/') { event.preventDefault(); chooseSettings('shortcuts'); openSettings(); return }
   if (editor() && event.metaKey && event.key === 'Enter') { event.preventDefault(); void saveCommand(); return }
   if (settings() || packageDetail() || editor()) return
+  if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.target === search.current && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    event.preventDefault()
+    recallQueryHistory(event.key === 'ArrowUp' ? -1 : 1)
+    return
+  }
   if (event.key === 'Meta') { commandHeld.set(true); return }
   if (event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && /^[1-9]$/.test(event.key)) {
     const pick = results()[Number(event.key) - 1]
@@ -1966,7 +2009,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <div class="detail-header">
         <div>
           <h1 class="detail-title">{{ detailPage().title }}</h1>
-          <p class="detail-subtitle">{{ detailPage().subtitle }}</p>
+          <p class="detail-subtitle">{{ detailPage().subtitle }}{{ active()?.content ? ' · ' + detailStats(active().content) : '' }}</p>
         </div>
         <button type="button" class="detail-copy secondary-button" @click="copyDetail()">Copy text</button>
       </div>
@@ -1975,13 +2018,13 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       </nav>
       <div :for="(block, index) in detailPage().blocks" :key="index" :id="'detail-block-' + index">
         <h2 :if="block.kind === 'heading'" :class="'detail-heading detail-h' + block.level">{{ block.text }}</h2>
-        <p :if="block.kind === 'paragraph'" class="detail-paragraph"><span :for="(span, sIndex) in parseInline(block.text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><span :if="span.kind === 'text'">{{ span.text }}</span></span></p>
-        <pre :if="block.kind === 'code'" class="detail-code">{{ block.text }}</pre>
-        <blockquote :if="block.kind === 'quote'" class="detail-quote"><span :for="(span, sIndex) in parseInline(block.text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><span :if="span.kind === 'text'">{{ span.text }}</span></span></blockquote>
+        <p :if="block.kind === 'paragraph'" class="detail-paragraph"><span :for="(span, sIndex) in parseInline(block.text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><em :if="span.kind === 'italic'">{{ span.text }}</em><del :if="span.kind === 'strike'">{{ span.text }}</del><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><button :if="span.kind === 'link'" type="button" class="detail-link" @click="openLink(span.url, 'detail')">{{ span.text }}</button><span :if="span.kind === 'text'">{{ span.text }}</span></span></p>
+        <div :if="block.kind === 'code'" class="detail-code-wrap"><div class="detail-code-bar"><span>{{ block.language || 'code' }}</span><button type="button" class="text-action" @click="copyCodeBlock(block.text)">Copy</button></div><pre class="detail-code">{{ block.text }}</pre></div>
+        <blockquote :if="block.kind === 'quote'" class="detail-quote"><span :for="(span, sIndex) in parseInline(block.text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><em :if="span.kind === 'italic'">{{ span.text }}</em><del :if="span.kind === 'strike'">{{ span.text }}</del><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><button :if="span.kind === 'link'" type="button" class="detail-link" @click="openLink(span.url, 'detail')">{{ span.text }}</button><span :if="span.kind === 'text'">{{ span.text }}</span></span></blockquote>
         <hr :if="block.kind === 'rule'" class="detail-rule" />
         <img :if="block.kind === 'image'" class="detail-image" :src="block.url" :alt="block.alt" loading="lazy" referrerpolicy="no-referrer" />
-        <ul :if="block.kind === 'list' && !block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position"><span :for="(span, sIndex) in parseInline(item)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><span :if="span.kind === 'text'">{{ span.text }}</span></span></li></ul>
-        <ol :if="block.kind === 'list' && block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position"><span :for="(span, sIndex) in parseInline(item)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><span :if="span.kind === 'text'">{{ span.text }}</span></span></li></ol>
+        <ul :if="block.kind === 'list' && !block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position"><span :if="parseTaskItem(item).checked !== null" class="detail-task" aria-hidden="true">{{ parseTaskItem(item).checked ? '☑ ' : '☐ ' }}</span><span :for="(span, sIndex) in parseInline(parseTaskItem(item).text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><em :if="span.kind === 'italic'">{{ span.text }}</em><del :if="span.kind === 'strike'">{{ span.text }}</del><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><button :if="span.kind === 'link'" type="button" class="detail-link" @click="openLink(span.url, 'detail')">{{ span.text }}</button><span :if="span.kind === 'text'">{{ span.text }}</span></span></li></ul>
+        <ol :if="block.kind === 'list' && block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position"><span :for="(span, sIndex) in parseInline(item)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><em :if="span.kind === 'italic'">{{ span.text }}</em><del :if="span.kind === 'strike'">{{ span.text }}</del><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><button :if="span.kind === 'link'" type="button" class="detail-link" @click="openLink(span.url, 'detail')">{{ span.text }}</button><span :if="span.kind === 'text'">{{ span.text }}</span></span></li></ol>
       </div>
     </article>
     <span class="detail-hint">Enter to copy · Escape to close</span>
@@ -2092,7 +2135,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <button :if="active()?.id && ['quicklink', 'snippet', 'clipboard'].includes(active()?.kind)" type="button" class="danger footer-action" @click="remove()" title="Delete selected item (Shift Command Backspace)" aria-label="Delete selected saved item">Delete <kbd>⇧⌘ ⌫</kbd></button>
       <button :if="hasDetail()" type="button" class="footer-action" @click="showDetail()" aria-label="Show the full text">Full text <kbd>⌘ Y</kbd></button>
       <button :if="secondary().reveal" type="button" class="footer-action" @click="revealActive()" aria-label="Reveal in Finder">Reveal <kbd>⌘ ↵</kbd></button>
-      <button :if="secondary().copy" type="button" class="footer-action" @click="copySecondary()" :aria-label="active()?.kind === 'file' ? 'Copy path' : active()?.kind === 'bookmark' ? 'Copy URL' : 'Copy contact detail'">{{ active()?.kind === 'file' ? 'Copy path' : active()?.kind === 'bookmark' ? 'Copy URL' : 'Copy' }} <kbd>⇧⌘ C</kbd></button>
+      <button :if="secondary().copy" type="button" class="footer-action" @click="copySecondary()" :aria-label="active()?.kind === 'file' ? 'Copy path' : ['bookmark', 'github'].includes(active()?.kind) ? 'Copy URL' : 'Copy contact detail'">{{ active()?.kind === 'file' ? 'Copy path' : ['bookmark', 'github'].includes(active()?.kind) ? 'Copy URL' : 'Copy' }} <kbd>⇧⌘ C</kbd></button>
       <span class="footer-divider" aria-hidden="true"></span>
       <button type="button" :class="active()?.favorite ? 'footer-action favorited' : 'footer-action'" @click="favorite()" :disabled="!active() || !isRankable(active().kind)" title="Favorite (Command D)" :aria-label="active()?.favorite ? 'Remove from favorites' : 'Add to favorites'" :aria-pressed="Boolean(active()?.favorite)">{{ active()?.favorite ? '★' : '☆' }} <kbd>⌘ D</kbd></button>
       <button type="button" class="footer-action primary" @click="run()" :disabled="!active() || saving()">{{ actionLabel() }} <kbd>↵</kbd></button>
@@ -2668,6 +2711,12 @@ header input:focus-visible { outline: none; }
 .detail-outline-item { padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--selected) 68%, transparent); color: var(--muted); font-size: 11px; }
 .detail-outline-item:hover { border-color: var(--selected-border); color: var(--ink); }
 .detail-inline-code { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: color-mix(in srgb, var(--field) 82%, transparent); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.detail-link { padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font-weight: 500; }
+.detail-link:hover { opacity: .8; }
+.detail-task { color: var(--muted); }
+.detail-code-wrap { margin: 0 0 10px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: color-mix(in srgb, var(--field) 72%, transparent); }
+.detail-code-bar { display: flex; align-items: center; justify-content: space-between; padding: 4px 10px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--footer) 54%, transparent); font-size: 10.5px; color: var(--muted); text-transform: lowercase; }
+.detail-code-wrap .detail-code { margin: 0; border: 0; border-radius: 0; }
 .shortcut-reference { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .shortcut-ref-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--muted); }
 .placeholder-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 6px; }
