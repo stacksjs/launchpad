@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { calculate } from '../resources/functions/calculator'
-import { actionLabelFor, categoryOrder, composeResults, fileResults, inlineFiles, isRankable, narrowFiles, nextCategory, secondaryActions } from '../resources/functions/launcher-results'
+import { actionLabelFor, categoryOrder, composeResults, fileResults, inlineClipboard, inlineFiles, isRankable, narrowFiles, nextCategory, secondaryActions } from '../resources/functions/launcher-results'
 import { emojiResults } from '../resources/functions/emoji'
 import { createResultSearch } from '../resources/functions/search'
 import type { Result } from '../resources/functions/search'
@@ -177,6 +177,26 @@ test('the Clipboard History pipeline bypasses launcher ranking and searches text
   expect(compose({ category: 'clipboard', query: 'needle', searchLocal }).map(row => row.id)).toEqual([2, 1])
   // Launcher-wide search retains its existing relevance/favorite ranking.
   expect(compose({ category: 'all', query: 'alpha', searchLocal })[0]!.id).toBe(1)
+})
+
+test('clipboard history never outranks matching apps and is bounded in All search', () => {
+  const bughq = app('BugHQ')
+  const copies: Result[] = Array.from({ length: 6 }, (_, index) => ({
+    key: `clipboard:${index + 1}`,
+    id: index + 1,
+    kind: 'clipboard',
+    title: `## BugHQ Triage Digest ${index + 1}`,
+    content: `## BugHQ Triage Digest ${index + 1}`,
+    subtitle: 'Clipboard',
+    capturedAt: 100 + index,
+    favorite: index === 0,
+    launches: index === 0 ? 50 : 0,
+  }))
+  const searchLocal = createResultSearch([bughq, ...copies])
+  const all = compose({ category: 'all', query: 'bugh', searchLocal })
+  expect(all[0]?.key).toBe(bughq.key)
+  expect(all.filter(item => item.kind === 'clipboard')).toHaveLength(inlineClipboard)
+  expect(compose({ category: 'clipboard', query: 'bugh', searchLocal })).toHaveLength(6)
 })
 
 test('mode rows open without being rankable, and searchText matches bookmarks and passwords without leaking Pantry prose into All', () => {

@@ -38,6 +38,8 @@ export interface ComposeInputs {
 
 /** How many file matches ride along at the end of an ordinary search. The Files tab shows them all. */
 export const inlineFiles = 5
+/** How many clipboard matches ride along in an ordinary All search. Clipboard History shows them all. */
+export const inlineClipboard = 3
 /** Shorter queries match too much for Spotlight to answer quickly, so they wait for another letter. */
 export const inlineFileMinimum = 3
 export const fileTabMinimum = 2
@@ -87,12 +89,14 @@ export function composeResults(input: ComposeInputs): Result[] {
   const found = input.searchLocal(query, 'all')
   if (!text) return found.filter(idleVisible)
 
+  let clipboardCount = 0
+  const boundedFound = found.filter(item => item.kind !== 'clipboard' || ++clipboardCount <= inlineClipboard)
   const answer = input.calculate(query)
   const conversion = answer === null ? conversionResult(query, input.rates) : null
   const lead = answer !== null ? [calculatorRow(answer)] : conversion ? [conversion] : []
   const files = input.settings.files && text.length >= inlineFileMinimum ? narrowFiles(input.files, query).slice(0, inlineFiles) : []
   const web = webSearchResult(query, input.settings.web)
-  return [...(input.selection ?? []), ...lead, ...found, ...(input.passwords ?? []), ...files, ...(web ? [web] : [])]
+  return [...(input.selection ?? []), ...lead, ...boundedFound, ...(input.passwords ?? []), ...files, ...(web ? [web] : [])]
 }
 
 /** Only things with a stable identity earn favorites and launch counts. Paths, people, windows and events do not. */

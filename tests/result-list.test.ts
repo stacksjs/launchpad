@@ -57,6 +57,7 @@ test('quiet result kinds stay out of the idle list but remain searchable', () =>
   expect(idleVisible(item('quicklink', 'command:1'))).toBe(true)
   expect(idleVisible(item('system', 'system:sleep'))).toBe(false)
   expect(idleVisible(item('emoji', 'emoji:🚀'))).toBe(false)
+  expect(idleVisible(item('clipboard', 'clipboard:1'))).toBe(false)
   expect(idleVisible(item('snippet', 'extension:Pack:a'))).toBe(false)
 })
 

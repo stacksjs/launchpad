@@ -116,6 +116,8 @@ export function createResultSearch(items: readonly Result[]) {
             distance = Math.min(...distances)
           }
         }
+        // In All search, clipboard history is secondary to named applications and commands so copied text never outranks an app name match.
+        if (category === 'all' && item.kind === 'clipboard' && relevance > 2) relevance = 2
       }
       return [{ item, relevance, distance, order }]
     })
