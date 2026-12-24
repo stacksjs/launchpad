@@ -18,7 +18,7 @@ import { scoutMark } from '../functions/scout-brand'
 import { suggestedResults } from '../functions/suggestions'
 import { iconPrefetchPaths, createIconPrefetcher, decodeApplicationIcon } from '../functions/application-icons'
 import { calculate } from '../functions/calculator'
-import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder } from '../functions/native'
+import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder, grantSearchFolder, revokeSearchFolder } from '../functions/native'
 import { bookmarkBrowsers, bookmarkResults } from '../functions/bookmarks'
 import { selectionActions } from '../functions/selection'
 import type { Selection } from '../functions/selection'
@@ -30,6 +30,8 @@ import { actionLabelFor, composeResults, fileResults, fileTabMinimum, inlineFile
 import { dictionaryResults, parseDictionaryQuery } from '../functions/dictionary'
 import { emojiResults } from '../functions/emoji'
 import { defaultSearchSettings, readSearchSettings, webEngines } from '../functions/search-settings'
+import { describeFolderStatus, normalizeSearchFolder } from '../functions/search-folders'
+import type { SearchFolderRecord } from '../functions/search-folders'
 import { systemCommand, systemCommandResults } from '../functions/system-commands'
 import { extensionResults, parseExtension, sampleManifest } from '../functions/extensions'
 import { createLatest } from '../functions/sources'
@@ -75,6 +77,8 @@ const packageBusy = state(false)
 const installRequests: Record<string, string> = {}
 let pollingJob = false
 const searchSettings = state(defaultSearchSettings)
+const searchFolders = state<SearchFolderRecord[]>([])
+const searchFoldersBusy = state(false)
 const fileItems = state<Result[]>([])
 const windowItems = state<Result[]>([])
 const contactItems = state<Result[]>([])
@@ -1152,7 +1156,11 @@ const loadFiles = createLatest(async (text, signal) => {
   start: () => sourceLoading.set(true),
   result: (body) => {
     fileItems.set(fileResults(body.data))
-    sourceNote.set(!body.enabled ? 'File search is off. Turn it on in Settings > Search.' : !body.available ? 'File search is not available in this build of Scout.' : '')
+    const revoked = Number(body.revokedFolders ?? 0)
+    if (!body.enabled) sourceNote.set('File search is off. Turn it on in Settings > Search.')
+    else if (!body.available) sourceNote.set(revoked > 0 ? 'A search folder lost access. Re-grant it in Settings > Search.' : 'File search is unavailable. Add a folder in Settings > Search.')
+    else if (revoked > 0) sourceNote.set(`${plural(revoked, 'search folder')} lost access. Re-grant in Settings > Search.`)
+    else sourceNote.set('')
   },
   error: (reason) => { fileItems.set([]); sourceFailure(reason) },
   done: () => sourceLoading.set(false),
@@ -1267,6 +1275,82 @@ function toggleBookmarkBrowser(id, enabled) {
   const chosen = searchSettings().bookmarks.filter(value => value !== id)
   void saveSearch({ bookmarks: enabled ? [...chosen, id] : chosen })
 }
+async function refreshSearchFolders() {
+  try {
+    const rows = await all('search-folders')
+    searchFolders.set(rows.map(row => normalizeSearchFolder(row)))
+  }
+  catch { /* keep previous list */ }
+}
+async function addSearchFolder() {
+  if (searchFoldersBusy()) return
+  searchFoldersBusy.set(true)
+  clearError()
+  try {
+    const picked = await grantSearchFolder()
+    if (!picked) return
+    const updated = await api('search-folders/add', 'POST', { path: picked })
+    if (Array.isArray(updated)) searchFolders.set(updated.map(row => normalizeSearchFolder(row)))
+    else await refreshSearchFolders()
+    showToast('Search folder added and indexed')
+  }
+  catch (reason) { fail(reason) }
+  finally { searchFoldersBusy.set(false) }
+}
+async function regrantSearchFolder(folder: SearchFolderRecord) {
+  if (searchFoldersBusy()) return
+  searchFoldersBusy.set(true)
+  clearError()
+  try {
+    const picked = await grantSearchFolder(folder.path)
+    if (!picked) return
+    const updated = await api('search-folders/regrant', 'POST', { id: folder.id, path: picked })
+    if (Array.isArray(updated)) searchFolders.set(updated.map(row => normalizeSearchFolder(row)))
+    else await refreshSearchFolders()
+    showToast('Folder access restored')
+  }
+  catch (reason) { fail(reason) }
+  finally { searchFoldersBusy.set(false) }
+}
+async function toggleSearchFolder(folder: SearchFolderRecord) {
+  if (searchFoldersBusy()) return
+  searchFoldersBusy.set(true)
+  clearError()
+  try {
+    await api('search-folders/' + folder.id, 'PATCH', { enabled: !folder.enabled })
+    const updated = await api('search-folders/reindex', 'POST', { id: folder.id })
+    if (Array.isArray(updated)) searchFolders.set(updated.map(row => normalizeSearchFolder(row)))
+    else await refreshSearchFolders()
+  }
+  catch (reason) { fail(reason) }
+  finally { searchFoldersBusy.set(false) }
+}
+async function removeSearchFolder(folder: SearchFolderRecord) {
+  if (searchFoldersBusy()) return
+  searchFoldersBusy.set(true)
+  clearError()
+  try {
+    await revokeSearchFolder(folder.path)
+    await api('search-folders/' + folder.id, 'DELETE')
+    await refreshSearchFolders()
+    showToast('Search folder removed')
+  }
+  catch (reason) { fail(reason) }
+  finally { searchFoldersBusy.set(false) }
+}
+async function reindexSearchFolders() {
+  if (searchFoldersBusy()) return
+  searchFoldersBusy.set(true)
+  clearError()
+  try {
+    const updated = await api('search-folders/reindex', 'POST')
+    if (Array.isArray(updated)) searchFolders.set(updated.map(row => normalizeSearchFolder(row)))
+    showToast('Search folders reindexed')
+  }
+  catch (reason) { fail(reason) }
+  finally { searchFoldersBusy.set(false) }
+}
+effect(() => { if (paletteVisible() && settings() && settingsSection() === 'search') void refreshSearchFolders() })
 async function saveSearch(patch) {
   try {
     const next = { ...searchSettings(), ...patch }
@@ -2504,7 +2588,31 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <section x-show="settingsSection() === 'search'" class="settings-group">
         <h2>Find more, faster.</h2>
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().files" @change="saveSearch({ files: $event.target.checked })"> Search file names on this Mac</label>
-        <p class="help">Uses Spotlight's index. Library, hidden items, dependencies and app internals are skipped. File names stay on this Mac and are not stored.</p>
+        <p class="help">Uses Spotlight's index plus any folders you explicitly grant below. Library, hidden items, dependencies and app internals are skipped. File names stay on this Mac and are not stored.</p>
+        <div class="search-folders-box">
+          <div class="setting-row">
+            <div>
+              <strong>Search folders</strong>
+              <p class="help">Grant specific folders with persistent sandbox access across restarts.</p>
+            </div>
+            <div class="flex gap-2 items-center">
+              <button type="button" class="text-action" @click="addSearchFolder()" :disabled="searchFoldersBusy()">Add folder...</button>
+              <button :if="searchFolders().length" type="button" class="text-action" @click="reindexSearchFolders()" :disabled="searchFoldersBusy()">Reindex</button>
+            </div>
+          </div>
+          <div :for="folder in searchFolders()" :key="folder.id" class="setting-row">
+            <div>
+              <strong>{{ folder.label }}</strong>
+              <p class="help">{{ folder.path }}</p>
+              <p class="help">{{ describeFolderStatus(folder.accessStatus, folder.indexedCount) }}</p>
+            </div>
+            <div class="flex gap-2 items-center">
+              <button :if="folder.accessStatus === 'revoked'" type="button" class="text-action" @click="regrantSearchFolder(folder)" :disabled="searchFoldersBusy()">Re-grant</button>
+              <input type="checkbox" role="switch" :checked="folder.enabled" @change="toggleSearchFolder(folder)" :aria-label="'Enable ' + folder.label">
+              <button type="button" class="text-action" @click="removeSearchFolder(folder)" :disabled="searchFoldersBusy()">Remove</button>
+            </div>
+          </div>
+        </div>
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().passwords" @change="saveSearch({ passwords: $event.target.checked })"> List saved 1Password logins by title</label>
         <p class="help">Titles and identifiers only. Scout never reads a secret and never holds a vault credential; choosing a result hands it back to 1Password. Needs the 1Password command line tool.</p>
         <label for="web-engine">When you search, offer a web search with</label>

@@ -280,7 +280,14 @@ export function createFileSearch(options: FileSearchOptions = {}) {
 }
 
 /** The preference is read once a second at most, not on every keystroke. */
-export function createFilesApi(search = createFileSearch(), options: { now?: () => number } = {}) {
+export function createFilesApi(
+  search = createFileSearch(),
+  options: {
+    now?: () => number
+    indexedSearch?: (query: string, limit?: number) => FileMatch[]
+    folderStats?: () => Promise<{ activeFolders: number, revokedFolders: number, indexedEntries: number, activeRoots: string[] }>
+  } = {},
+) {
   const now = options.now ?? Date.now
   let enabled = true
   let checkedAt = -Infinity
@@ -297,7 +304,16 @@ export function createFilesApi(search = createFileSearch(), options: { now?: () 
     const headers = { 'cache-control': 'private, no-store' }
     if (!await filesEnabled()) return Response.json({ data: [], available: true, enabled: false }, { headers })
     const query = (url.searchParams.get('q') ?? '').slice(0, 120)
-    const result = await search(query, request.signal)
-    return Response.json({ data: result.files, available: result.available, enabled: true }, { headers })
+    const [result, folderStats] = await Promise.all([
+      search(query, request.signal),
+      options.folderStats ? options.folderStats().catch(() => ({ activeFolders: 0, revokedFolders: 0, indexedEntries: 0, activeRoots: [] })) : Promise.resolve({ activeFolders: 0, revokedFolders: 0, indexedEntries: 0, activeRoots: [] }),
+    ])
+    const indexed = options.indexedSearch ? options.indexedSearch(query, 30) : []
+    const mergedMap = new Map<string, FileMatch>()
+    for (const entry of indexed) mergedMap.set(entry.path, entry)
+    for (const entry of result.files) if (!mergedMap.has(entry.path)) mergedMap.set(entry.path, entry)
+    const merged = mergedMap.size ? rankFiles([...mergedMap.values()], query).slice(0, 30) : []
+    const available = result.available || folderStats.activeFolders > 0
+    return Response.json({ data: merged, available, enabled: true, ...(folderStats.revokedFolders > 0 ? { revokedFolders: folderStats.revokedFolders } : {}) }, { headers })
   }
 }

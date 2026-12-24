@@ -8,6 +8,7 @@ import LaunchRecord from '../Models/LaunchRecord'
 import LauncherActivity from '../Models/LauncherActivity'
 import LauncherUsageDay from '../Models/LauncherUsageDay'
 import PantryInstallation from '../Models/PantryInstallation'
+import SearchFolder from '../Models/SearchFolder'
 import Theme from '../Models/Theme'
 import UsageRecordingPeriod from '../Models/UsageRecordingPeriod'
 
@@ -17,4 +18,4 @@ import UsageRecordingPeriod from '../Models/UsageRecordingPeriod'
  * A model missing from here has no table and no generated endpoints, and the interface calling for it fails at the
  * first request. Nothing about the model itself says so, which is why the list is asserted rather than trusted.
  */
-export const models = { AppPreference, CatalogPackage, ClipboardEntry, Command, ExchangeRate, Extension, LaunchRecord, LauncherActivity, LauncherUsageDay, PantryInstallation, Theme, UsageRecordingPeriod }
+export const models = { AppPreference, CatalogPackage, ClipboardEntry, Command, ExchangeRate, Extension, LaunchRecord, LauncherActivity, LauncherUsageDay, PantryInstallation, SearchFolder, Theme, UsageRecordingPeriod }

@@ -11,7 +11,8 @@ import { clearClipboardHistory, pruneClipboardHistory } from './history'
 import { createActivityApi, startActivityRuntime } from './activity'
 import { createApplicationLaunchApi, installedApplications } from './applications'
 import { createRatesApi } from './rates'
-import { createFilesApi } from './files'
+import { createFilesApi, createFileSearch } from './files'
+import { createFolderIndexer, createSearchFoldersApi } from './search-folders'
 import { createDictionaryApi } from './dictionary'
 import { createYearReviewImageApi } from './clipboard-image'
 import { createPasswordsApi } from './passwords'
@@ -81,7 +82,14 @@ const activityApi = createActivityApi(modelApi)
 const stopActivity = startActivityRuntime(activityApi)
 const applicationLaunchApi = createApplicationLaunchApi()
 const ratesApi = createRatesApi()
-const filesApi = createFilesApi()
+const folderIndexer = createFolderIndexer()
+const searchFoldersApi = createSearchFoldersApi(folderIndexer)
+const filesApi = createFilesApi(createFileSearch(), {
+  indexedSearch: (query, limit) => folderIndexer.search(query, limit),
+  folderStats: () => folderIndexer.stats(),
+})
+const folderWarmupTimer = setTimeout(() => { void folderIndexer.reindex().catch(console.error) }, 1500)
+folderWarmupTimer.unref()
 const dictionaryApi = createDictionaryApi()
 const yearReviewImageApi = createYearReviewImageApi()
 const passwordsApi = createPasswordsApi()
@@ -91,7 +99,9 @@ export const shutdown = async () => {
   if (shuttingDown) return
   shuttingDown = true
   clearTimeout(updateWarmupTimer)
+  clearTimeout(folderWarmupTimer)
   clearInterval(updateTimer)
+  folderIndexer.cancel()
   installedApplications.close()
   try { await stopActivity() }
   finally {
@@ -133,6 +143,8 @@ export default async function handle(request: Request): Promise<Response | null>
   }
   const rates = await ratesApi(request)
   if (rates) return rates
+  const searchFolders = await searchFoldersApi(request)
+  if (searchFolders) return searchFolders
   const files = await filesApi(request)
   if (files) return files
   const dictionary = await dictionaryApi(request)
@@ -148,6 +160,7 @@ export default async function handle(request: Request): Promise<Response | null>
   const activity = await activityApi(request)
   if (activity) return activity
   const response = await modelApi(request)
+  if (pathname.startsWith('/api/search-folders') && ['POST', 'PATCH', 'DELETE'].includes(request.method) && response?.ok) void folderIndexer.reindex().catch(() => {})
   if (pathname === '/api/clipboard-entries' && request.method === 'POST' && response?.ok) await pruneClipboardHistory()
   const deletedClipboard = request.method === 'DELETE' && response?.ok ? /^\/api\/clipboard-entries\/(\d+)$/.exec(pathname) : null
   if (deletedClipboard) await LaunchRecord.where('key', `clipboard:${deletedClipboard[1]}`).delete()

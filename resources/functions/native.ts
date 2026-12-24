@@ -1,4 +1,4 @@
-import { app, appleScript, clipboard, fs, globalShortcuts, nativeWindow, nativeTray, nativeAutoLaunch, permissions, serviceMenu, shell, showOpenDialog, showSaveDialog, windowEvents, menu, standardMenus } from '@stacksjs/desktop/browser'
+import { app, appleScript, clipboard, fs, globalShortcuts, nativeWindow, nativeTray, nativeAutoLaunch, permissions, requestFolderAccess, revokeFolderAccess, serviceMenu, shell, showOpenDialog, showSaveDialog, windowEvents, menu, standardMenus } from '@stacksjs/desktop/browser'
 import { launcherDiagnostics, launcherTrayMenu, supportLinks } from './tray-menu'
 import { createExecutor } from './execution'
 import { createApplicationIconLoader } from './application-icons'
@@ -306,6 +306,40 @@ export async function chooseOpenFile(): Promise<string> {
 export async function chooseFolder(): Promise<string> {
   const result = await showOpenDialog({ title: 'Choose a Folder for Scout Settings', buttonLabel: 'Choose', canChooseFiles: false, canChooseDirectories: true, canCreateDirectories: true })
   return result.canceled ? '' : result.filePaths[0] ?? ''
+}
+
+/**
+ * Request persistent security-scoped folder access (macOS App Sandbox) for file search,
+ * falling back cleanly to `showOpenDialog` in non-sandboxed or dev environments.
+ */
+export async function grantSearchFolder(defaultPath?: string): Promise<string> {
+  try {
+    const reply = await requestFolderAccess({
+      title: 'Add Search Folder',
+      message: 'Choose a folder for Scout to index and search locally.',
+      buttonLabel: 'Allow Folder',
+      ...(defaultPath ? { defaultPath } : {}),
+    })
+    if (!reply.canceled) {
+      const picked = reply.path || reply.paths?.[0] || ''
+      if (picked) return picked
+    }
+    if (reply.canceled && !reply.backendError) return ''
+  }
+  catch { /* Fall back to standard native folder picker below. */ }
+  const result = await showOpenDialog({
+    title: 'Add Search Folder',
+    buttonLabel: 'Allow Folder',
+    ...(defaultPath ? { defaultPath } : {}),
+    canChooseFiles: false,
+    canChooseDirectories: true,
+    canCreateDirectories: false,
+  })
+  return result.canceled ? '' : result.filePaths[0] ?? ''
+}
+
+export async function revokeSearchFolder(path: string): Promise<void> {
+  await revokeFolderAccess(path).catch(() => {})
 }
 export const openPrivacySettings = (name: 'accessibility' | 'automation') => name === 'accessibility' ? permissions.openSettings('accessibility') : openSettings('x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Automation')
 
