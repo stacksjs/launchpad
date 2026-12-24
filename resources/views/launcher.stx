@@ -39,7 +39,7 @@ import { detailFor, detailOutline, parseInline } from '../functions/detail'
 import { snippetPlaceholders } from '../functions/snippets'
 import { gridColumns, gridScrollTop, gridTarget, gridTileSize, gridWindow, usesGrid } from '../functions/grid'
 import { vaultResults } from '../functions/passwords'
-import { modeById, modeResults } from '../functions/modes'
+import { modeById, modeResults, settingsResults } from '../functions/modes'
 import { describeReport, readTransferSettings } from '../functions/transfer'
 import { breadcrumb, browseResults, isWithin, normalizePath, parentPath } from '../functions/browse'
 import { githubResults, restoreGitHub, connectGitHub, disconnectGitHub } from '../functions/github'
@@ -280,7 +280,7 @@ const historySourceOptions = derived(() => {
 })
 const localItems = derived(() => {
   const recordMap = records()
-  const base = [...historyItems(), ...installedPackages(), ...systemCommandResults(), ...modeResults(), ...extensionCommands()]
+  const base = [...historyItems(), ...installedPackages(), ...systemCommandResults(), ...modeResults(), ...settingsResults(), ...extensionCommands()]
   return base.map((item) => {
     const record = recordMap[item.key]
     return record ? { ...item, ...record, key: item.key, id: item.id } : item
@@ -1299,6 +1299,19 @@ async function removeExtension(row) {
   catch (reason) { fail(reason) }
 }
 
+async function alternateAction() {
+  const item = active()
+  if (!item) return
+  if (item.kind === 'application') {
+    try { await revealInFinder(item.content); await dismissLauncher() }
+    catch (reason) { fail(reason) }
+    return
+  }
+  if (['quicklink', 'bookmark', 'github'].includes(item.kind)) {
+    try { await clipboard.writeText(item.content); showToast('URL copied') }
+    catch (reason) { fail(reason) }
+  }
+}
 async function revealActive() {
   const item = active()
   if (!item || item.kind !== 'file') return
@@ -1410,6 +1423,7 @@ const paletteShortcutReference = [
   ['Quick run visible rows 1–9', '⌘ 1–9'],
   ['Enter mode, folder, or quicklink', '⇥'],
   ['Quick copy without closing', '⌘ C'],
+  ['Reveal app or copy URL', '⌥ ↵'],
   ['Favorite or unfavorite result', '⌘ D'],
   ['Edit command or app aliases', '⌘ E'],
   ['Full text detail view', '⌘ Y'],
@@ -1668,6 +1682,7 @@ function key(event) {
   }
   if (event.key === 'Escape') {
     event.preventDefault()
+    commandHeld.set(false)
     if (packageDetail()) { closePackage(); return }
     if (editor()) { closeEditor(); return }
     if (settings()) {
@@ -1724,6 +1739,7 @@ function key(event) {
   const target = event.target
   if (target !== search.current && target?.closest?.('button, select, input, textarea, a, [contenteditable="true"]')) return
   if (event.metaKey && event.key === 'Enter') { event.preventDefault(); if (category() === 'clipboard') void copyAndKeepBrowsing(); else void revealActive(); return }
+  if (event.altKey && event.key === 'Enter') { event.preventDefault(); void alternateAction(); return }
   if (event.metaKey && event.shiftKey && event.key.toLowerCase() === 'c') { event.preventDefault(); void copySecondary(); return }
   if (event.metaKey && event.key.toLowerCase() === 'd') { event.preventDefault(); void favorite(); return }
   if (event.metaKey && event.key.toLowerCase() === 'e') { event.preventDefault(); editCommand(); return }
@@ -1756,6 +1772,7 @@ effect(() => { const key = active()?.key || ''; if (key !== historyActionKey) { 
 effect(() => { items(); if (category() !== 'clipboard') resetResultPosition() })
 useEventListener('keydown', key, { capture: true })
 useEventListener('keyup', event => { if (event.key === 'Meta') commandHeld.set(false) }, { capture: true })
+useEventListener('blur', () => commandHeld.set(false))
 onMount(() => {
   const resize = new ResizeObserver(syncResultScroll)
   if (list.current) resize.observe(list.current)
@@ -1945,8 +1962,9 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         </span>
         <span class="result-copy"><span class="result-title" :title="item.title">{{ clipboardDisplayTitle(item) }}</span><span class="result-subtitle" :title="item.subtitle">{{ category() === 'clipboard' ? clipboardListSubtitle(item) : item.subtitle }}</span></span>
         <span :if="item.kind === 'pantry'" class="package-badge">{{ item.installedVersion ? 'Installed' : item.package?.kind }}</span>
+        <kbd :if="item.shortcut && !commandHeld()" class="row-shortcut" aria-hidden="true">{{ formatShortcut(item.shortcut) }}</kbd>
         <span :if="item.favorite" class="star" aria-label="Favorite">★</span>
-        <span :if="commandHeld() && viewport().start + index < 9" class="quick-key" aria-hidden="true">⌘{{ viewport().start + index + 1 }}</span>
+        <span :if="commandHeld() && viewport().start + index < 9" class="quick-key" aria-hidden="true">{{ '⌘' + (viewport().start + index + 1) }}</span>
         <span :if="!commandHeld() && viewport().start + index === selected()" class="return-key" aria-hidden="true">↵</span>
       </button>
       </div>
@@ -1961,7 +1979,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <div class="clipboard-preview-heading"><strong>Preview</strong><span>{{ clipboardSummary(active().content) }}</span></div>
       <p class="clipboard-preview-time">{{ clipboardTime(active().capturedAt) }}</p>
       <pre aria-label="Selected clipboard text">{{ active().content }}</pre>
-      <div class="clipboard-preview-actions"><button type="button" class="text-action" @click="copyAndKeepBrowsing()" :disabled="saving() || historyClearing()" aria-label="Copy and keep browsing" title="Copy and keep browsing (Command Return)">Copy <kbd>⌘ ↵</kbd></button><button type="button" class="text-action" @click="saveAsSnippet()" :disabled="saving() || historyClearing()">Save as snippet</button></div>
+      <div class="clipboard-preview-actions"><button type="button" class="text-action" @click="copyAndKeepBrowsing()" :disabled="saving() || historyClearing()" aria-label="Copy and keep browsing" title="Copy and keep browsing (Command Return)">Copy <kbd>⌘ ↵</kbd></button><button type="button" class="text-action" @click="saveAsSnippet()" :disabled="saving() || historyClearing()" aria-label="Save as snippet" title="Save as snippet (Command S)">Save as snippet <kbd>⌘ S</kbd></button></div>
       <p :if="historyActionStatus()" class="clipboard-action-status" role="status" aria-live="polite">{{ historyActionStatus() }}</p>
     </aside>
     </div>
@@ -2354,9 +2372,13 @@ nav { height: 40px; border-bottom: 1px solid color-mix(in srgb, var(--line) 58%,
 .result-title { font-size: var(--font-size); font-weight: 500; letter-spacing: -.1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-subtitle { color: var(--muted); font-size: calc(var(--font-size) - 2px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .star { color: var(--ink); font-size: 11px; opacity: .78; }
-.return-key, .quick-key { display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; flex: none; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--surface) 78%, transparent); box-shadow: var(--glass-card-rim); color: var(--ink); font-size: 13px; }
-.quick-key { font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+.row-shortcut { flex: none; opacity: .82; }
+.return-key, .quick-key { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; line-height: 1; min-width: 24px; height: 24px; padding: 0 6px; flex: none; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--surface) 78%, transparent); box-shadow: var(--glass-card-rim); color: var(--ink); font-size: 13px; }
+.quick-key { min-width: 30px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .2px; color: var(--muted); }
+.result.selected .quick-key { color: var(--ink); border-color: var(--selected-border); }
 .palette-toast { position: absolute; left: 50%; bottom: 54px; transform: translateX(-50%); z-index: 15; pointer-events: none; padding: 5px 12px; border-radius: 999px; background: var(--accent); color: var(--surface); font-size: 11px; font-weight: 600; box-shadow: 0 6px 20px -6px #00000066; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 4px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: no-preference) { .palette-toast { animation: toast-in 120ms ease-out; } }
 footer { height: 44px; flex-shrink: 0; border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent); background: color-mix(in srgb, var(--footer) 76%, transparent); box-shadow: var(--glass-card-rim); }
 .wordmark { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 12px; font-weight: 650; letter-spacing: -.3px; }
 .footer-status { flex: 1; min-width: 0; color: var(--muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2418,9 +2440,10 @@ header input:focus-visible { outline: none; }
 .settings-search { display: flex !important; align-items: center; gap: 5px; padding: 0 8px; margin: 0 0 14px !important; border: 1px solid var(--line); border-radius: 7px; background: var(--field); color: var(--muted); }
 .settings-search input { border: 0; background: transparent; padding: 6px 0; font-size: 12px; }
 .settings-nav { display: flex; flex: 1; flex-direction: column; gap: 3px; height: auto; min-height: 0; overflow-y: auto; border: 0; }
-.settings-item { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 6px 8px; border-radius: 6px; font-size: 12px; flex-shrink: 0; }
+.settings-item { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 6px 8px; border-radius: 7px; font-size: 12px; flex-shrink: 0; }
 .settings-item:hover { background: var(--selected); }
-.settings-item.active { background: var(--selected); color: var(--ink); box-shadow: inset 2px 0 var(--accent); }
+.settings-item.active { background: var(--selected); color: var(--ink); font-weight: 500; }
+.settings-item.active::before { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 3px; height: 14px; border-radius: 999px; background: var(--accent); }
 .settings-icon, .settings-hero-icon { display: flex; align-items: center; justify-content: center; color: #fff; box-shadow: inset 0 0 0 1px #ffffff24; }
 .settings-icon svg, .settings-hero-icon svg { width: 70%; height: 70%; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .settings-icon { width: 23px; height: 23px; border-radius: 5px; font-size: 18px; flex-shrink: 0; }
