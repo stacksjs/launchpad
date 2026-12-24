@@ -2145,6 +2145,159 @@ export function cssColorResult(raw: string): Result | null {
   }
 }
 
+/** Generate a 5-step color shade scale with live swatches ("shades #3b82f6"). */
+export function colorShadesResults(raw: string): Result[] {
+  const match = /^shades\s+(#[0-9a-f]{3}|#[0-9a-f]{6})$/i.exec(raw.trim())
+  if (!match) return []
+  const base = parseHexRgb(match[1]!)
+  if (!base) return []
+  const steps: readonly [label: string, target: number, t: number][] = [
+    ['Lighter +30%', 255, 0.3],
+    ['Light +15%', 255, 0.15],
+    ['Base', 0, 0],
+    ['Dark -15%', 0, 0.15],
+    ['Darker -30%', 0, 0.3],
+  ]
+  return steps.map(([label, target, t], idx) => {
+    const hex = rgbToHex(base[0] + (target - base[0]) * t, base[1] + (target - base[1]) * t, base[2] + (target - base[2]) * t)
+    return {
+      key: `instant:shade:${idx}:${hex}`,
+      title: `${hex} · ${label}`,
+      subtitle: `Shade of ${match[1]!.toLowerCase()} · Copy hex`,
+      kind: 'calculator',
+      content: hex,
+      color: hex,
+    }
+  })
+}
+
+/** Tip and split-bill calculator ("tip 18% on 85", "split 142.50 by 4", "tip 20% on 120 by 3"). */
+export function tipSplitResult(raw: string): Result | null {
+  const text = raw.trim()
+  const tip = /^tip\s+(\d+(?:\.\d+)?)%?\s+(?:on|of)\s+\$?(\d+(?:\.\d+)?)(?:\s+(?:by|\/|split)\s+(\d{1,3}))?$/i.exec(text)
+  if (tip) {
+    const pct = Number(tip[1])
+    const bill = Number(tip[2])
+    const people = tip[3] ? Number(tip[3]) : 1
+    if (!(bill > 0) || pct < 0 || pct > 200 || people < 1) return null
+    const tipAmt = bill * (pct / 100)
+    const total = bill + tipAmt
+    if (people > 1) {
+      const each = total / people
+      return {
+        key: `instant:tip:${bill}:${pct}:${people}`,
+        title: `$${each.toFixed(2)} each ($${tipAmt.toFixed(2)} tip · $${total.toFixed(2)} total)`,
+        subtitle: `${pct}% tip on $${bill.toFixed(2)} split ${people} ways · Copy per-person`,
+        kind: 'calculator',
+        content: each.toFixed(2),
+      }
+    }
+    return {
+      key: `instant:tip:${bill}:${pct}`,
+      title: `$${tipAmt.toFixed(2)} tip · $${total.toFixed(2)} total`,
+      subtitle: `${pct}% tip on $${bill.toFixed(2)} · Copy total`,
+      kind: 'calculator',
+      content: total.toFixed(2),
+    }
+  }
+  const split = /^split\s+\$?(\d+(?:\.\d+)?)\s+(?:by|\/|between|among)\s+(\d{1,4})$/i.exec(text)
+  if (!split) return null
+  const amount = Number(split[1])
+  const ways = Number(split[2])
+  if (!(amount > 0) || ways < 1) return null
+  const each = amount / ways
+  return {
+    key: `instant:split:${amount}:${ways}`,
+    title: `$${each.toFixed(2)} each`,
+    subtitle: `$${amount.toFixed(2)} split ${ways} ways · Copy per-person`,
+    kind: 'calculator',
+    content: each.toFixed(2),
+  }
+}
+
+/** Weekday and relative offset lookup for a calendar date ("day 2026-12-25", "weekday 2027-01-01"). */
+export function weekdayResult(raw: string, now = Date.now()): Result | null {
+  const match = /^(?:day|weekday)\s+(\d{4})-(\d{2})-(\d{2})$/i.exec(raw.trim())
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const d = new Date(year, month - 1, day)
+  if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null
+  const today = new Date(now)
+  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()
+  const diffDays = Math.round((d.getTime() - todayStart) / 86_400_000)
+  const rel = diffDays === 0 ? 'Today' : diffDays === 1 ? 'Tomorrow' : diffDays === -1 ? 'Yesterday' : diffDays > 0 ? `in ${diffDays} days` : `${Math.abs(diffDays)} days ago`
+  const weekday = d.toLocaleDateString('en-US', { weekday: 'long' })
+  const pretty = d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })
+  return {
+    key: `instant:day:${match[1]}-${match[2]}-${match[3]}`,
+    title: `${pretty} (${rel})`,
+    subtitle: `Calendar date · Copy weekday (${weekday})`,
+    kind: 'calculator',
+    content: weekday,
+  }
+}
+
+/** Normalize MAC addresses into colon, hyphen, and Cisco dot formats ("mac 001122334455"). */
+export function macAddressResults(raw: string): Result[] {
+  const match = /^mac\s+([0-9a-f:.\- ]{12,23})$/i.exec(raw.trim())
+  if (!match) return []
+  const hex = match[1]!.replace(/[^0-9a-f]/gi, '').toLowerCase()
+  if (hex.length !== 12) return []
+  const pairs = hex.match(/.{2}/g)!
+  const colon = pairs.join(':')
+  const hyphen = pairs.join('-')
+  const cisco = `${hex.slice(0, 4)}.${hex.slice(4, 8)}.${hex.slice(8, 12)}`
+  return [
+    { key: `instant:mac:colon:${hex}`, title: colon, subtitle: `MAC address (colon) · ${hyphen} · ${cisco} · Copy`, kind: 'calculator', content: colon },
+    { key: `instant:mac:cisco:${hex}`, title: cisco, subtitle: `MAC address (Cisco) · Copy`, kind: 'calculator', content: cisco },
+  ]
+}
+
+const morseMap: Record<string, string> = {
+  A: '.-', B: '-...', C: '-.-.', D: '-..', E: '.', F: '..-.', G: '--.', H: '....', I: '..', J: '.---',
+  K: '-.-', L: '.-..', M: '--', N: '-.', O: '---', P: '.--.', Q: '--.-', R: '.-.', S: '...', T: '-',
+  U: '..-', V: '...-', W: '.--', X: '-..-', Y: '-.--', Z: '--..',
+  0: '-----', 1: '.----', 2: '..---', 3: '...--', 4: '....-', 5: '.....', 6: '-....', 7: '--...', 8: '---..', 9: '----.',
+}
+const reverseMorseMap = Object.fromEntries(Object.entries(morseMap).map(([ch, code]) => [code, ch]))
+
+/** Offline ITU Morse code encoder & decoder ("morse sos", "unmorse ... --- ..."). */
+export function morseResult(raw: string): Result | null {
+  const text = raw.trim()
+  const enc = /^morse\s+([a-z0-9 ]{1,120})$/i.exec(text)
+  if (enc) {
+    const out = enc[1]!.trim().toUpperCase().split(/\s+/).map(word => Array.from(word).map(c => morseMap[c] || '').filter(Boolean).join(' ')).join(' / ')
+    if (!out) return null
+    return { key: 'instant:morse', title: out, subtitle: 'Morse code · Copy result', kind: 'calculator', content: out }
+  }
+  const dec = /^unmorse\s+([.\-/ ]{1,300})$/i.exec(text)
+  if (!dec) return null
+  const out = dec[1]!.trim().split(/\s*\/\s*/).map(word => word.split(/\s+/).map(sym => reverseMorseMap[sym] || '').join('')).join(' ').trim()
+  if (!out) return null
+  return { key: 'instant:unmorse', title: out, subtitle: 'Decoded Morse · Copy text', kind: 'calculator', content: out }
+}
+
+/** Ordinal & scientific notation helpers ("ord 42" -> "42nd", "sci 1250000" -> "1.25e6"). */
+export function numberFormatResult(raw: string): Result | null {
+  const text = raw.trim()
+  const ord = /^ord\s+(\d{1,12})$/i.exec(text)
+  if (ord) {
+    const n = Number(ord[1])
+    const mod100 = n % 100
+    const suffix = mod100 >= 11 && mod100 <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th'
+    const out = `${n.toLocaleString()}${suffix}`
+    return { key: `instant:ord:${n}`, title: out, subtitle: 'Ordinal number · Copy result', kind: 'calculator', content: `${n}${suffix}` }
+  }
+  const sci = /^sci\s+([-+]?\d+(?:\.\d+)?)$/i.exec(text)
+  if (!sci) return null
+  const n = Number(sci[1])
+  if (!Number.isFinite(n)) return null
+  const out = n.toExponential(4).replace(/\.?0+e/, 'e').replace('e+', 'e')
+  return { key: `instant:sci:${n}`, title: out, subtitle: `Scientific notation for ${n.toLocaleString()} · Copy`, kind: 'calculator', content: out }
+}
+
 /** Instant answers evaluated locally on every query before web fallback. */
 export function instantResults(query: string, options: InstantOptions = {}): Result[] {
   const bang = bangSearchResult(query)
@@ -2167,6 +2320,18 @@ export function instantResults(query: string, options: InstantOptions = {}): Res
   if (rt) return [rt]
   const cssCol = cssColorResult(query)
   if (cssCol) return [cssCol]
+  const shades = colorShadesResults(query)
+  if (shades.length) return shades
+  const tip = tipSplitResult(query)
+  if (tip) return [tip]
+  const wd = weekdayResult(query, options.now?.())
+  if (wd) return [wd]
+  const macs = macAddressResults(query)
+  if (macs.length) return macs
+  const morse = morseResult(query)
+  if (morse) return [morse]
+  const numFmt = numberFormatResult(query)
+  if (numFmt) return [numFmt]
   const mix = colorMixResult(query)
   if (mix) return [mix]
   const ip = ipInfoResult(query)

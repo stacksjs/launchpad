@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { asciiResult, aspectResult, bangSearchResult, baseConversionResult, bytesResult, chmodResult, cidrResult, clampResult, colorMixResult, colorResults, compoundResult, contrastResult, crc32Hex, cronResult, cssColorResult, dateToEpochResult, diceResult, directPathResult, directUrlResult, durationResult, hashResult, httpStatusResult, instantResults, ipInfoResult, jsonResults, jwtResult, loremResult, mimeResult, passwordResult, percentChangeResult, portResult, queryStringResult, readtimeResult, regexResult, relativeDateResult, romanResult, semverResults, sha256Hex, signalResult, tailwindSpacingResult, textAndTimeResults, timezoneConvertResult, tokenResult, transferTimeResult, ulidResult, unicodeResult, utilityResults, weekResult } from '../resources/functions/instant'
+import { asciiResult, aspectResult, bangSearchResult, baseConversionResult, bytesResult, chmodResult, cidrResult, clampResult, colorMixResult, colorResults, colorShadesResults, compoundResult, contrastResult, crc32Hex, cronResult, cssColorResult, dateToEpochResult, diceResult, directPathResult, directUrlResult, durationResult, hashResult, httpStatusResult, instantResults, ipInfoResult, jsonResults, jwtResult, loremResult, macAddressResults, mimeResult, morseResult, numberFormatResult, passwordResult, percentChangeResult, portResult, queryStringResult, readtimeResult, regexResult, relativeDateResult, romanResult, semverResults, sha256Hex, signalResult, tailwindSpacingResult, textAndTimeResults, timezoneConvertResult, tipSplitResult, tokenResult, transferTimeResult, ulidResult, unicodeResult, utilityResults, weekResult, weekdayResult } from '../resources/functions/instant'
 
 test('hex, rgb and hsl colors convert accurately and carry a live hex swatch', () => {
   const fromHex = colorResults('#ff3b30')
@@ -271,4 +271,19 @@ test('timezone conversion, Tailwind spacing, semver, tokens, color mix, IPv4, si
   expect(textAndTimeResults('jsonstr hello "world"')[0]?.content).toBe('"hello \\"world\\""')
   expect(textAndTimeResults('sort c, a, b')[0]?.content).toBe('a, b, c')
   expect(textAndTimeResults('unique a, b, a, c')[0]?.content).toBe('a, b, c')
+
+  const shades = colorShadesResults('shades #3b82f6')
+  expect(shades).toHaveLength(5)
+  expect(shades[2]?.content).toBe('#3b82f6')
+  expect(tipSplitResult('tip 18% on 85')?.content).toBe('100.30')
+  expect(tipSplitResult('split 142.50 by 4')?.content).toBe('35.63')
+  expect(tipSplitResult('tip 20% on 120 by 3')?.content).toBe('48.00')
+  expect(weekdayResult('day 2026-12-25', new Date(2026, 11, 23).getTime())?.title).toContain('Friday')
+  expect(weekdayResult('day 2026-12-25', new Date(2026, 11, 23).getTime())?.title).toContain('in 2 days')
+  expect(macAddressResults('mac 001122334455')[0]?.content).toBe('00:11:22:33:44:55')
+  expect(macAddressResults('mac 00:11:22:33:44:55')[1]?.content).toBe('0011.2233.4455')
+  expect(morseResult('morse sos')?.content).toBe('... --- ...')
+  expect(morseResult('unmorse ... --- ...')?.content).toBe('SOS')
+  expect(numberFormatResult('ord 42')?.content).toBe('42nd')
+  expect(numberFormatResult('sci 1250000')?.content).toBe('1.25e6')
 })
