@@ -1,0 +1,602 @@
+/*
+ * Shared marketing stylesheet for Scout (scout.stacksjs.com).
+ *
+ * Defines Scout's light and dark design tokens, syntax highlighting colors,
+ * unified diff rows, frosted floating navigation, shared footer, and theme
+ * switcher. Inlined by the SSR home page for zero render-blocking CSS fetches.
+ */
+
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+  --font-hero: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+  --font-head: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --accent: #215ccf;
+  --accent-strong: #174698;
+  --accent-rgb: 33, 92, 207;
+  --ink-rgb: 20, 34, 56;
+  --text: #142238;
+  --muted: #4d6078;
+  --surface: #f8fafd;
+  --line: rgba(20, 34, 56, 0.1);
+  --nav-bg: rgba(248, 250, 253, 0.82);
+  --nav-shadow: 0 10px 30px -16px rgba(20, 34, 56, 0.2);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --accent: #8bb6ff;
+  --accent-strong: #b4d0ff;
+  --accent-rgb: 139, 182, 255;
+  --ink-rgb: 237, 241, 248;
+  --text: #edf1f8;
+  --muted: rgba(232, 237, 247, 0.62);
+  --surface: #111726;
+  --line: rgba(232, 237, 247, 0.09);
+  --nav-bg: rgba(14, 21, 34, 0.8);
+  --nav-shadow: 0 14px 36px -16px rgba(0, 0, 0, 0.65);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 78px;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100dvh;
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-wrap: break-word;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+summary {
+  font: inherit;
+}
+
+button,
+summary {
+  cursor: pointer;
+}
+
+a,
+button,
+summary {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+main:focus {
+  outline: none;
+}
+
+/* Guarantee inline icon rendering with zero specificity so toggle/copy rules win cleanly */
+:where(i[class*='i-hugeicons-']) {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+  vertical-align: -0.125em;
+}
+
+.skip-link {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 120;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  box-shadow: var(--nav-shadow);
+  font-size: 0.85rem;
+  font-weight: 600;
+  transform: translateY(-180%);
+  transition: transform 0.16s ease;
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+/* ── Scroll-triggered settle animation ─────────────────────────── */
+
+@keyframes settle-in {
+  from { transform: translateY(16px); }
+  to { transform: none; }
+}
+
+.rise {
+  animation: settle-in linear both;
+  animation-timeline: view();
+  animation-range: entry 0px entry 140px;
+}
+
+@supports not (animation-timeline: view()) {
+  .rise { animation: none; }
+}
+
+/* ── Navigation Bar ────────────────────────────────────────────── */
+
+.site-nav {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  border-bottom: 1px solid var(--line);
+  background: var(--nav-bg);
+  box-shadow: var(--nav-shadow);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+}
+
+.nav-inner {
+  width: 100%;
+  max-width: 120rem;
+  margin-inline: auto;
+  padding: 0 clamp(1rem, 3vw, 2rem);
+  min-height: 62px;
+  max-height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.brand-mark {
+  display: block;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+
+.brand-name {
+  font-family: var(--font-head);
+  font-size: 1.05rem;
+  font-weight: 680;
+  letter-spacing: -0.025em;
+  line-height: 1;
+}
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  font-size: 0.87rem;
+  font-weight: 540;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.nav-links a {
+  transition: color 0.15s ease;
+}
+
+.nav-links a:hover {
+  color: var(--text);
+}
+
+.nav-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.42rem 0.95rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: filter 0.15s ease;
+}
+
+:root[data-theme='dark'] .nav-cta {
+  background: #edf1f8;
+  color: #0b1220;
+}
+
+.nav-cta:hover {
+  filter: brightness(1.06);
+  color: #ffffff;
+}
+
+:root[data-theme='dark'] .nav-cta:hover {
+  color: #0b1220;
+}
+
+/* Mobile disclosure menu (zero JS) */
+.nav-menu {
+  display: none;
+  position: relative;
+}
+
+.nav-menu summary {
+  list-style: none;
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1.15rem;
+}
+
+.nav-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.nav-drawer {
+  position: fixed;
+  top: 66px;
+  right: 12px;
+  left: 12px;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.9rem;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 24px 56px -14px rgba(0, 0, 0, 0.38);
+}
+
+.nav-drawer a {
+  padding: 0.65rem 0.85rem;
+  border-radius: 9px;
+  font-size: 0.95rem;
+  font-weight: 560;
+  color: var(--text);
+}
+
+.nav-drawer a:hover {
+  background: rgba(var(--accent-rgb), 0.1);
+  color: var(--accent);
+}
+
+@media (max-width: 760px) {
+  .nav-links {
+    display: none;
+  }
+
+  .nav-menu {
+    display: block;
+  }
+}
+
+/* ── Syntax Highlighting & Diffs ───────────────────────────────── */
+
+.tok-key { color: #8fb4ff; }
+.tok-str { color: #9fe3b8; }
+.tok-fn { color: #7dd3fc; }
+.tok-prop { color: #dbe4f5; }
+.tok-bool { color: #fbbf72; }
+.tok-com { color: #7c8fb3; font-style: italic; }
+.tok-cmd { color: #93c5fd; font-weight: 600; }
+.tok-flag { color: #c4b5fd; }
+.tok-op { color: #f9a8d4; }
+
+.diff-row {
+  display: grid;
+  grid-template-columns: 2.1ch 1.5ch minmax(0, 1fr);
+  gap: 0.4rem;
+  padding: 0.06rem 0.5rem;
+  border-radius: 4px;
+}
+
+.diff-row--add {
+  background: rgba(34, 197, 94, 0.15);
+}
+
+.diff-row--del {
+  background: rgba(248, 113, 113, 0.15);
+}
+
+.diff-num {
+  color: rgba(201, 214, 242, 0.42);
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-sign {
+  text-align: center;
+  user-select: none;
+  font-weight: 650;
+}
+
+.diff-row--add .diff-sign { color: #86efac; }
+.diff-row--del .diff-sign { color: #fca5a5; }
+.diff-row--ctx .diff-sign { color: transparent; }
+
+.diff-code {
+  white-space: pre;
+  overflow-x: auto;
+}
+
+/* ── Subscription Form ─────────────────────────────────────────── */
+
+.subscription-label {
+  display: block;
+  margin-bottom: 0.55rem;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.subscription-fields {
+  display: flex;
+  gap: 0.55rem;
+}
+
+.subscription-fields input {
+  min-width: 0;
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0.65rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.92rem;
+}
+
+:root[data-theme='dark'] .subscription-fields input {
+  background: #0c1220;
+  border-color: rgba(232, 237, 247, 0.16);
+}
+
+.subscription-fields input::placeholder {
+  color: var(--muted);
+}
+
+.subscription-fields input:disabled,
+.subscription-fields button:disabled {
+  cursor: wait;
+  opacity: 0.68;
+}
+
+.subscription-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.65rem 1.2rem;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 620;
+  white-space: nowrap;
+  transition: filter 0.16s ease;
+}
+
+:root[data-theme='dark'] .subscription-submit {
+  background: #edf1f8;
+  color: #0b1220;
+}
+
+.subscription-submit:hover {
+  filter: brightness(1.06);
+}
+
+.subscription-privacy {
+  margin: 0.6rem 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.subscription-privacy a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.subscription-error {
+  margin: 0.6rem 0 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.1);
+  border: 1px solid rgba(220, 38, 38, 0.26);
+  color: #b91c1c;
+  font-size: 0.84rem;
+}
+
+:root[data-theme='dark'] .subscription-error {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.3);
+  color: #fecaca;
+}
+
+.subscription-success {
+  margin: 0;
+  padding: 1rem 1.15rem;
+  border-radius: 10px;
+  border: 1px solid rgba(34, 197, 94, 0.34);
+  background: rgba(34, 197, 94, 0.1);
+  color: #166534;
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+:root[data-theme='dark'] .subscription-success {
+  background: rgba(34, 197, 94, 0.14);
+  color: #bbf7d0;
+}
+
+@media (max-width: 540px) {
+  .subscription-fields {
+    flex-direction: column;
+  }
+}
+
+/* ── Shared Footer & Theme Toggle ──────────────────────────────── */
+
+.site-footer {
+  width: 100%;
+  max-width: 120rem;
+  margin: 0 auto;
+  padding: 1.65rem clamp(1.25rem, 3.5vw, 2.5rem) 4.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.15rem 2rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.footer-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.85rem;
+  min-width: 0;
+}
+
+.footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  color: var(--text);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.footer-brand img {
+  display: block;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.footer-credit {
+  white-space: nowrap;
+}
+
+.footer-credit a {
+  color: var(--text);
+  font-weight: 580;
+}
+
+.footer-credit a:hover {
+  text-decoration: underline;
+}
+
+.footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.35rem;
+}
+
+.footer-nav a {
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+
+.footer-nav a:hover {
+  color: var(--text);
+}
+
+.theme-toggle {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 80;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--nav-bg);
+  box-shadow: var(--nav-shadow);
+  backdrop-filter: blur(18px) saturate(1.3);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+}
+
+.theme-toggle button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 30px;
+  padding: 0.25rem 0.7rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 560;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.theme-toggle button:hover {
+  color: var(--text);
+}
+
+.theme-toggle button[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--surface);
+}
+
+.theme-toggle button:active {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .rise {
+    animation: none;
+  }
+
+  .theme-toggle button,
+  .skip-link {
+    transition: none;
+  }
+
+  .theme-toggle button:active {
+    transform: none;
+  }
+}

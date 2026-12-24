@@ -74,6 +74,11 @@ try {
     assert.equal(overlap, false, `Footer brand and credit must not overlap at ${width}px`)
   }
   await page.setViewportSize({ width: 1120, height: 800 })
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForFunction(() => document.documentElement.getAttribute('data-home-nav') === 'ready' && document.documentElement.getAttribute('data-home-nav-visible') === 'false')
+  await page.evaluate(() => window.scrollTo(0, 1200))
+  await page.waitForFunction(() => document.documentElement.getAttribute('data-home-nav-visible') === 'true')
+  assert.ok(await page.locator('.site-nav').evaluate(el => el.getBoundingClientRect().height <= 80), 'Floating frosted nav must stay single-line (<= 80px)')
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Blog', exact: true }).click()
   await page.waitForURL(`http://localhost:${server.port}/blog`)
   await page.getByRole('heading', { name: 'Scout Blog', level: 1 }).waitFor()
