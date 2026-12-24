@@ -64,3 +64,20 @@ test('legacy entries with missing capture times expire using their model creatio
   }
   finally { database.close() }
 })
+
+test('pruning deduplicates identical clipboard entries, keeping the newest row and clearing older ranking records', async () => {
+  const database = openNativeDatabase({ path: ':memory:', models: { ClipboardEntry, AppPreference, LaunchRecord } })
+  try {
+    const now = Date.now()
+    const first = await ClipboardEntry.create({ content: 'Repeated digest', capturedAt: now - 5000 })
+    const other = await ClipboardEntry.create({ content: 'Distinct copy', capturedAt: now - 3000 })
+    const latest = await ClipboardEntry.create({ content: 'Repeated digest', capturedAt: now })
+    await LaunchRecord.create({ key: `clipboard:${first.id}`, favorite: true })
+    await pruneClipboardHistory(7, now)
+    expect(await ClipboardEntry.find(first.id)).toBeUndefined()
+    expect(await ClipboardEntry.find(other.id)).not.toBeUndefined()
+    expect(await ClipboardEntry.find(latest.id)).not.toBeUndefined()
+    expect(await LaunchRecord.where('key', `clipboard:${first.id}`).first()).toBeUndefined()
+  }
+  finally { database.close() }
+})

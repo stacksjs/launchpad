@@ -15,15 +15,25 @@ export async function pruneClipboardHistory(days?: number, now = Date.now()) {
   }
   const page = 1000
   const expired: number[] = []
-  let rows = await ClipboardEntry.select('id', 'captured_at', 'created_at').orderBy('id', 'desc').limit(page).get()
-  for (const [index, row] of rows.entries()) {
+  const seen = new Set<string>()
+  let kept = 0
+  const rows = await ClipboardEntry.select('id', 'content', 'captured_at', 'created_at').orderBy('id', 'desc').limit(page).get()
+  for (const row of rows) {
     const captured = clipboardCapturedAt(row)
-    if (index >= 200 || (captured > 0 && captured < now - days! * 86400000)) expired.push(row.id)
+    const duplicate = typeof row.content === 'string' && seen.has(row.content)
+    const old = captured > 0 && captured < now - days! * 86400000
+    if (duplicate || old || kept >= 200) expired.push(row.id)
+    else {
+      if (typeof row.content === 'string') seen.add(row.content)
+      kept++
+    }
   }
   // Anything older than the newest page is past the 200 entry cap, however it got there.
-  while (rows.length === page) {
-    rows = await ClipboardEntry.select('id', 'captured_at', 'created_at').where('id', '<', rows.at(-1)!.id).orderBy('id', 'desc').limit(page).get()
-    for (const row of rows) expired.push(row.id)
+  let tailId = rows.length === page ? rows.at(-1)!.id : 0
+  while (tailId > 0) {
+    const overflow = await ClipboardEntry.select('id').where('id', '<', tailId).orderBy('id', 'desc').limit(page).get()
+    for (const row of overflow) expired.push(row.id)
+    tailId = overflow.length === page ? overflow.at(-1)!.id : 0
   }
   for (const id of expired) await remove(id)
 }

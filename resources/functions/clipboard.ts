@@ -4,6 +4,32 @@ import { normalizeSearchText } from './search-text'
 /** Matches the ClipboardEntry model, which refuses longer text. */
 export const maxClipboardText = 20000
 
+/** Consecutive transient bridge timeouts tolerated before pausing background clipboard polling. */
+export const maxClipboardPollFailures = 5
+
+/** Detect transient native IPC / bridge timeouts that should back off rather than abort recording. */
+export function isTransientBridgeError(reason: unknown): boolean {
+  const message = reason instanceof Error ? reason.message : String(reason ?? '')
+  return /timed?\s*out|timeout|temporarily unavailable|eagain|ebusy/i.test(message)
+}
+
+/** Exponential backoff for transient clipboard bridge polling timeouts (1.6s .. 16s). */
+export function clipboardPollBackoffMs(failures: number): number {
+  const step = Math.max(1, Math.min(8, Math.floor(failures)))
+  return Math.min(16_000, 1600 * (2 ** (step - 1)))
+}
+
+/** Rewrite raw Craft bridge RPC timeouts into calm, user-readable messages without altering ordinary errors. */
+export function friendlyErrorMessage(reason: unknown): string {
+  const message = (reason instanceof Error ? reason.message : String(reason ?? '')).trim()
+  if (!message) return 'Something went wrong. Try again.'
+  if (/craft bridge timed out for\s+clipboard\//i.test(message))
+    return 'Scout could not reach the macOS clipboard right now. Try again.'
+  if (/craft bridge timed out/i.test(message))
+    return 'Scout took too long to reach macOS. Try again.'
+  return message
+}
+
 /** Classify copied text before it reaches the local API, so one bad copy never stops recording. */
 export function clipboardDecision(text: string | null | undefined): 'save' | 'empty' | 'too-large' {
   if (!text || !text.trim()) return 'empty'
@@ -16,6 +42,13 @@ export function clipboardTitle(content: string): string {
   const last = slice.charCodeAt(slice.length - 1)
   if (last >= 0xD800 && last <= 0xDBFF) slice = slice.slice(0, -1)
   return Array.from(slice.replace(/\s+/g, ' ').trim()).slice(0, 100).join('')
+}
+
+/** Display title for result rows: appends an ellipsis when the copied text was truncated past 100 characters. */
+export function clipboardDisplayTitle(item: Pick<Result, 'title' | 'content' | 'kind'>): string {
+  if (item.kind !== 'clipboard') return item.title
+  const collapsed = item.content.replace(/\s+/g, ' ').trim()
+  return collapsed.length > item.title.length ? `${item.title}…` : item.title
 }
 
 function validTime(value: unknown): number {
@@ -85,14 +118,27 @@ export function clipboardSourceName(source: string): string {
 }
 
 /** Resolve identities from installed app metadata; clipboard content never supplies an application path. */
-export function clipboardWithSources(items: readonly Result[]): Result[] {
+export function clipboardWithSources(items: readonly Result[], now = Date.now()): Result[] {
   const apps = new Map(items.filter(item => item.kind === 'application' && item.bundleId).map(item => [item.bundleId, item]))
   return items.map((item) => {
     if (item.kind !== 'clipboard') return item
-    const app = apps.get(item.sourceApp)
+    const hasSource = Boolean(item.sourceApp)
+    const app = hasSource ? apps.get(item.sourceApp) : undefined
     const sourceAppName = app?.title || clipboardSourceName(item.sourceApp || '')
-    return { ...item, sourceAppName, sourceAppPath: app?.content || '', subtitle: `Clipboard · ${sourceAppName}` }
+    const subtitle = hasSource
+      ? `Clipboard · ${sourceAppName}`
+      : validTime(item.capturedAt)
+        ? `Clipboard · ${clipboardTime(item.capturedAt, now)}`
+        : 'Clipboard'
+    return { ...item, sourceAppName, sourceAppPath: app?.content || '', subtitle }
   })
+}
+
+/** Row subtitle inside Clipboard History: omits "Unknown source" noise in favor of clean content size metadata. */
+export function clipboardListSubtitle(item: Pick<Result, 'capturedAt' | 'sourceApp' | 'sourceAppName' | 'content'>, now = Date.now()): string {
+  const time = clipboardTime(item.capturedAt, now)
+  if (item.sourceApp) return `${time} · ${item.sourceAppName || clipboardSourceName(item.sourceApp)}`
+  return `${time} · ${clipboardSummary(item.content)}`
 }
 
 export interface ClipboardSource { id: string, title: string, path: string, count: number }

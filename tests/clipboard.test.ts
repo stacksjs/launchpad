@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { clipboardDecision, clipboardResult, clipboardResults, clipboardSelection, clipboardSummary, clipboardTime, clipboardTitle, clipboardWithSources, clipboardSources, clipboardSnippetTitle, maxClipboardText } from '../resources/functions/clipboard'
+import { clipboardDecision, clipboardDisplayTitle, clipboardListSubtitle, clipboardPollBackoffMs, clipboardResult, clipboardResults, clipboardSelection, clipboardSummary, clipboardTime, clipboardTitle, clipboardWithSources, clipboardSources, clipboardSnippetTitle, friendlyErrorMessage, isTransientBridgeError, maxClipboardText } from '../resources/functions/clipboard'
 
 test('only usable text within the model limit is saved', () => {
   expect(clipboardDecision('copied')).toBe('save')
@@ -74,9 +74,10 @@ test('source filters resolve installed app identities and search their display n
   const entries = [clipboardResult({ id: 1, content: 'Editor text', sourceApp: 'com.microsoft.VSCode' }), clipboardResult({ id: 2, content: 'Browser text', sourceApp: 'com.apple.Safari' }), copied(3)]
   const rows = clipboardWithSources([...apps, ...entries])
   expect(rows[0]).toBe(apps[0])
-  expect(rows[1]).toMatchObject({ sourceAppName: 'Visual Studio Code', sourceAppPath: '/Code.app' })
-  expect(rows[2]).toMatchObject({ sourceAppName: 'Safari', sourceAppPath: '' })
-  expect(rows[3]).toMatchObject({ sourceAppName: 'Unknown source', sourceAppPath: '' })
+  expect(rows[1]).toMatchObject({ sourceAppName: 'Visual Studio Code', sourceAppPath: '/Code.app', subtitle: 'Clipboard · Visual Studio Code' })
+  expect(rows[2]).toMatchObject({ sourceAppName: 'Safari', sourceAppPath: '', subtitle: 'Clipboard · Safari' })
+  expect(rows[3]).toMatchObject({ sourceAppName: 'Unknown source', sourceAppPath: '', subtitle: 'Clipboard' })
+  expect(rows[3]!.subtitle).not.toContain('Unknown source')
   expect(clipboardResults(rows, 'studio', 'com.microsoft.VSCode').map(row => row.id)).toEqual([1])
   expect(clipboardResults(rows, '', '').map(row => row.id)).toEqual([3])
   expect(clipboardResults(rows, 'editor', 'com.apple.Safari')).toEqual([])
@@ -95,4 +96,33 @@ test('clipboard snippet names obey the command model limit without splitting emo
   expect(clipboardSnippetTitle('   ')).toBe('Clipboard snippet')
   expect(clipboardTitle(`${' '.repeat(500)}hello`)).toBe('hello')
   expect(/[\uD800-\uDFFF]/.test(clipboardTitle(`${'a'.repeat(399)}🚀`))).toBe(false)
+})
+
+test('truncated clipboard titles end with an ellipsis and sourceless subtitles show useful metadata', () => {
+  const short = copied(1, Date.now(), 'Short copy')
+  const long = copied(2, Date.now(), `${'word '.repeat(30)}tail`)
+  expect(clipboardDisplayTitle(short)).toBe('Short copy')
+  expect(clipboardDisplayTitle(long)).toEndWith('…')
+  expect(clipboardDisplayTitle({ kind: 'application', title: 'BugHQ', content: '/Applications/BugHQ.app' })).toBe('BugHQ')
+  const now = new Date(2026, 10, 5, 14, 30).getTime()
+  const unknown = clipboardWithSources([copied(3, now, 'Line one\nLine two')], now)[0]!
+  expect(unknown.subtitle).toStartWith('Clipboard · Today · ')
+  expect(unknown.subtitle).not.toContain('Unknown source')
+  expect(clipboardListSubtitle(unknown, now)).toContain('2 lines')
+  expect(clipboardListSubtitle(unknown, now)).not.toContain('Unknown source')
+  const known = clipboardWithSources([clipboardResult({ id: 4, content: 'Hello', capturedAt: now, sourceApp: 'com.apple.Safari' })])[0]!
+  expect(clipboardListSubtitle(known, now)).toEndWith('· Safari')
+})
+
+test('transient bridge timeouts are recognised, backed off and rewritten cleanly for display', () => {
+  expect(isTransientBridgeError(new Error('craft bridge timed out for clipboard/historySnapshot'))).toBe(true)
+  expect(isTransientBridgeError('Request timeout')).toBe(true)
+  expect(isTransientBridgeError(new Error('Permission denied'))).toBe(false)
+  expect(clipboardPollBackoffMs(1)).toBe(1600)
+  expect(clipboardPollBackoffMs(2)).toBe(3200)
+  expect(clipboardPollBackoffMs(4)).toBe(12800)
+  expect(clipboardPollBackoffMs(10)).toBe(16000)
+  expect(friendlyErrorMessage(new Error('craft bridge timed out for clipboard/historySnapshot'))).toBe('Scout could not reach the macOS clipboard right now. Try again.')
+  expect(friendlyErrorMessage(new Error('craft bridge timed out for app/icon'))).toBe('Scout took too long to reach macOS. Try again.')
+  expect(friendlyErrorMessage(new Error('History could not be cleared'))).toBe('History could not be cleared')
 })
