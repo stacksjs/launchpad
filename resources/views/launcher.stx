@@ -580,18 +580,27 @@ async function reload() {
   const historyAllowed = historyQueue.current(historyToken)
   const historyRevision = historyAllowed ? ++historyReadRevision : historyReadRevision
   try {
-    const [apps, commands, history, launches, extensions] = await Promise.all([api('applications'), all('commands'), historyAllowed ? all('clipboard-entries') : Promise.resolve([]), all('launch-records'), all('extensions')])
-    const bookmarks = bookmarkResults(await readBookmarks(searchSettings().bookmarks).catch(() => []))
-    if (epoch !== reloadEpoch) return
-    replaceItems([...apps,
-      ...commands.map(row => ({ key: 'command:' + row.id, id: row.id, title: row.title, subtitle: row.kind === 'snippet' ? 'Snippet · Copy text' : row.content, kind: row.kind, content: row.content, alias: row.alias, shortcut: row.shortcut || '' })),
-      ...(historyAllowed && historyRevision === historyReadRevision && historyQueue.current(historyToken) ? clipboardResults(history.map(clipboardResult)) : items().filter(item => item.kind === 'clipboard')),
-      ...bookmarks,
+    const [apps, commands, history, launches, extensions, rawBookmarks] = await Promise.all([
+      api('applications'),
+      all('commands'),
+      historyAllowed ? all('clipboard-entries') : Promise.resolve([]),
+      all('launch-records'),
+      all('extensions'),
+      readBookmarks(searchSettings().bookmarks).catch(() => []),
     ])
-    extensionRows.set(extensions)
+    const bookmarks = bookmarkResults(rawBookmarks)
+    if (epoch !== reloadEpoch) return
+    batch(() => {
+      replaceItems([...apps,
+        ...commands.map(row => ({ key: 'command:' + row.id, id: row.id, title: row.title, subtitle: row.kind === 'snippet' ? 'Snippet · Copy text' : row.content, kind: row.kind, content: row.content, alias: row.alias, shortcut: row.shortcut || '' })),
+        ...(historyAllowed && historyRevision === historyReadRevision && historyQueue.current(historyToken) ? clipboardResults(history.map(clipboardResult)) : items().filter(item => item.kind === 'clipboard')),
+        ...bookmarks,
+      ])
+      extensionRows.set(extensions)
+      records.set(Object.fromEntries(launches.map(row => [row.key, { ...row, lastUsed: row.lastUsed ?? row.last_used }])))
+      status.set(plural(apps.length, 'application') + ' · Local commands')
+    })
     void syncCommandShortcuts()
-    records.set(Object.fromEntries(launches.map(row => [row.key, { ...row, lastUsed: row.lastUsed ?? row.last_used }])))
-    status.set(plural(apps.length, 'application') + ' · Local commands')
   }
   catch (reason) { if (epoch === reloadEpoch) error.set(reason.message) }
   finally { if (epoch === reloadEpoch) loading.set(false) }
@@ -640,14 +649,17 @@ function openSettings(checkUpdates = false) {
 }
 let updateRequest = 0
 let updateRefreshing = false
-async function refreshUpdate() {
+let updateFetchedAt = 0
+async function refreshUpdate(force = true) {
   if (updateRefreshing) return
+  if (!force && !updateBusy() && updateFetchedAt > 0 && Date.now() - updateFetchedAt < 15_000) return
   updateRefreshing = true
   const attempt = updateRequest
   try {
     const response = await fetch('/api/updates', { cache: 'no-store' })
     const result = await response.json().catch(() => null)
     if (!response.ok || !result) throw new Error(result?.error || 'Could not read update status.')
+    updateFetchedAt = Date.now()
     if (attempt === updateRequest) updateState.set(result)
   }
   catch (reason) { if (attempt === updateRequest) updateState.set({ ...updateState(), phase: 'error', error: reason.message }) }
@@ -999,28 +1011,30 @@ async function clearHistory() {
   finally { historyClearing.set(false) }
 }
 async function loadPreferences() {
-  const rows = await all('preferences')
+  const [rows, themes] = await Promise.all([all('preferences'), all('themes').catch(() => [])])
   const values = Object.fromEntries(rows.map(row => [row.key, row]))
-  preferences.set(values)
   const theme = values.appearance?.value || 'system'
-  themePreference.set(theme)
-  colorMode.set(theme)
-  await nativeWindow.setAppearance(theme)
-  savedThemes.set(await all('themes').catch(() => []))
   const themeId = values.theme?.value || ''
-  selectedThemeId.set(themeId)
-  activeTheme.set(resolveThemeSelection(themeId, savedThemes()))
-  if (values.githubScope) githubScope.set(values.githubScope.value)
-  if (values.search) { searchSettings.set(readSearchSettings(values.search.value)); behavior.paste = searchSettings().paste }
-  if (values.history) {
-    const saved = readHistoryPreference(values.history.value)
-    historyEnabled.set(saved.enabled)
-    historyDays.set(saved.days)
-  }
-  automaticUpdatesEnabled.set(parsePreference(values.updates?.value).enabled !== false)
-  syncFolder.set(readTransferSettings(values.sync?.value).folder)
-  if (values.usage) usageEnabled.set(parsePreference(values.usage.value).enabled === true)
-  preferencesReady.set(true)
+  batch(() => {
+    preferences.set(values)
+    themePreference.set(theme)
+    colorMode.set(theme)
+    savedThemes.set(themes)
+    selectedThemeId.set(themeId)
+    activeTheme.set(resolveThemeSelection(themeId, themes))
+    if (values.githubScope) githubScope.set(values.githubScope.value)
+    if (values.search) { searchSettings.set(readSearchSettings(values.search.value)); behavior.paste = searchSettings().paste }
+    if (values.history) {
+      const saved = readHistoryPreference(values.history.value)
+      historyEnabled.set(saved.enabled)
+      historyDays.set(saved.days)
+    }
+    automaticUpdatesEnabled.set(parsePreference(values.updates?.value).enabled !== false)
+    syncFolder.set(readTransferSettings(values.sync?.value).folder)
+    if (values.usage) usageEnabled.set(parsePreference(values.usage.value).enabled === true)
+    preferencesReady.set(true)
+  })
+  void nativeWindow.setAppearance(theme).catch(() => {})
 }
 async function refreshGitHub() {
   const epoch = ++githubEpoch
@@ -1966,27 +1980,31 @@ onMount(() => {
   const resize = new ResizeObserver(syncResultScroll)
   if (list.current) resize.observe(list.current)
   const stopBlur = windowEvents.onBlur(() => { commandHeld.set(false); if (paletteVisible()) void dismissLauncher() })
-  const stopFocus = windowEvents.onFocus(() => { paletteVisibility(true); void refreshUpdate(); void refreshApplications().catch(fail); if (settings() && settingsSection() === 'general') void refreshLogin(); if (!settings() && !editor() && !packageDetail()) void nextTick(() => search.current?.focus()) })
+  const stopFocus = windowEvents.onFocus(() => { paletteVisibility(true); void refreshUpdate(false); void refreshApplications().catch(fail); if (settings() && settingsSection() === 'general') void refreshLogin(); if (!settings() && !editor() && !packageDetail()) void nextTick(() => search.current?.focus()) })
   const stopClose = windowEvents.onClose(() => paletteVisibility(false))
   const stopMinimize = windowEvents.onMinimize(() => paletteVisibility(false))
   onDestroy(() => { if (toastTimer) clearTimeout(toastTimer); resize.disconnect(); paletteVisibility(false); void flushUsage(); stopBlur(); stopFocus(); stopClose(); stopMinimize() })
 })
 onMount(async () => {
-  try { await loadPreferences(); await menu.set({ menus: standardMenus.leading('Scout', { settings: openSettings }) }) } catch (reason) { fail(reason) }
-  homePath.set(await homeDirectory())
-  try { cleanupTray = await configureTray(activate, openSettings, checkForUpdates, () => { settingsSection.set('general'); openSettings(true) }, fail) } catch (reason) { fail(reason) }
+  try { await loadPreferences() } catch (reason) { fail(reason) }
   const firstSetup = preferencesReady() && !preferences().loginInitialized
-  await refreshLogin(true)
-  // `refreshLogin(true)` has already remembered the setup, so the question has to be decided from what was true before it.
-  if (shouldOfferLogin(!firstSetup, loginEnabled())) {
-    loginOffer.set(true)
-    chooseSettings('general')
-    openSettings()
-  }
-  await reload()
-  try { cleanup = await registerLauncher(activate) }
-  catch (reason) { fail(reason) }
-  void refreshUpdate()
+  await Promise.allSettled([
+    (async () => { try { await menu.set({ menus: standardMenus.leading('Scout', { settings: openSettings }) }) } catch (reason) { fail(reason) } })(),
+    (async () => { homePath.set(await homeDirectory()) })(),
+    (async () => { try { cleanupTray = await configureTray(activate, openSettings, checkForUpdates, () => { settingsSection.set('general'); openSettings(true) }, fail) } catch (reason) { fail(reason) } })(),
+    (async () => {
+      await refreshLogin(true)
+      // `refreshLogin(true)` has already remembered the setup, so the question has to be decided from what was true before it.
+      if (shouldOfferLogin(!firstSetup, loginEnabled())) {
+        loginOffer.set(true)
+        chooseSettings('general')
+        openSettings()
+      }
+    })(),
+    reload(),
+    (async () => { try { cleanup = await registerLauncher(activate) } catch (reason) { fail(reason) } })(),
+    refreshUpdate(true),
+  ])
   if (paletteVisible() && !settings()) activate()
   await Promise.allSettled([
     (async () => { try { catalog.set(await api('pantry/catalog')) } catch (reason) { pantryStatus.set(reason.message) } })(),
@@ -2503,7 +2521,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <input ref="commandTitle" id="command-title" x-model="title" required maxlength="120" placeholder="Something you use every day">
       <label for="command-content">{{ kind() === 'quicklink' ? 'URL' : 'Text to copy' }}</label>
       <textarea ref="commandContent" id="command-content" x-model="content" required maxlength="20000" rows="3" :placeholder="kind() === 'quicklink' ? 'https://example.com/search?q={query}' : 'Your reusable text'"></textarea>
-      <p class="help">{{ kind() === 'quicklink' ? 'Use {query} in the URL to include your search text.' : 'Snippets copy to your clipboard. Click a placeholder to insert it.' }}</p>
+      <p class="help">{{ kind() === 'quicklink' ? 'Use {query} in the URL to include your search text.' : 'Snippets copy to your clipboard. Click a placeholder to insert it.' }}{{ kind() === 'snippet' && content().length > 0 ? ' · ' + content().length.toLocaleString() + ' / 20,000 chars' : '' }}</p>
       <p :if="quicklinkPreview()" class="help quicklink-preview">Preview: {{ quicklinkPreview() }}</p>
       <p :if="snippetPreview()" class="help quicklink-preview">Preview: {{ snippetPreview() }}</p>
       <div :if="kind() === 'snippet'" class="placeholder-chips" role="group" aria-label="Snippet placeholders">

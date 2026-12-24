@@ -41,11 +41,13 @@ export async function configureTray(show: () => void, settings: () => void, upda
     else if (Object.hasOwn(supportLinks, action)) void shell.openExternal(supportLinks[action]!).catch(failed)
   })
   try {
-    await nativeWindow.center()
-    await nativeTray.setIcon(scoutTrayIcon)
-    await nativeTray.setTitle('')
-    await nativeTray.setTooltip('Scout · Command + Space')
-    await nativeTray.setMenu(launcherTrayMenu)
+    await Promise.all([
+      nativeWindow.center(),
+      nativeTray.setIcon(scoutTrayIcon),
+      nativeTray.setTitle(''),
+      nativeTray.setTooltip('Scout · Command + Space'),
+      nativeTray.setMenu(launcherTrayMenu),
+    ])
     return () => {
       stopClick()
       stopMenu()
@@ -141,17 +143,26 @@ export async function readBookmarks(chosen: readonly string[]): Promise<Bookmark
   if (!chosen.length) return []
   const home = await fs.homeDir().catch(() => '')
   if (!home) return []
-  const found: Bookmark[] = []
-  const seenUrls = new Set<string>()
-  const seenKeys = new Set<string>()
-  for (const browser of bookmarkBrowsers) {
-    if (!chosen.includes(browser.id) || found.length >= maxBookmarks) continue
+  const activeBrowsers = bookmarkBrowsers.filter(browser => chosen.includes(browser.id))
+  if (!activeBrowsers.length) return []
+  // Read all chosen browsers and their profile Bookmark files in parallel, then merge in deterministic order.
+  const perBrowser = await Promise.all(activeBrowsers.map(async (browser) => {
     const root = bookmarkRoot(home, browser)
     const entries = await fs.readDir(root).catch(() => [])
     const profiles = orderProfiles(entries.filter(entry => entry.isDirectory).map(entry => entry.name))
-    for (const profile of profiles) {
+    const files = await Promise.all(profiles.map(async profile => ({
+      profile,
+      text: await fs.readFile(bookmarkFile(home, browser, profile)).catch(() => ''),
+    })))
+    return { browser, files }
+  }))
+  const found: Bookmark[] = []
+  const seenUrls = new Set<string>()
+  const seenKeys = new Set<string>()
+  for (const { browser, files } of perBrowser) {
+    if (found.length >= maxBookmarks) break
+    for (const { profile, text } of files) {
       if (found.length >= maxBookmarks) break
-      const text = await fs.readFile(bookmarkFile(home, browser, profile)).catch(() => '')
       if (!text) continue
       for (const entry of parseChromiumBookmarks(text, browser.name)) {
         if (found.length >= maxBookmarks) break
