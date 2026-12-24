@@ -24,7 +24,7 @@ import { selectionActions } from '../functions/selection'
 import type { Selection } from '../functions/selection'
 import { initializeLogin, setLoginEnabled, shouldOfferLogin } from '../functions/startup'
 import { createClipboardQueue } from '../functions/clipboard-queue'
-import { clipboardDecision, clipboardDisplayTitle, clipboardListSubtitle, clipboardPollBackoffMs, clipboardResult, clipboardResults, clipboardSelection, clipboardSummary, clipboardTime, clipboardWithSources, clipboardSources, clipboardSourceName, clipboardSnippetTitle, friendlyErrorMessage, isTransientBridgeError, maxClipboardPollFailures } from '../functions/clipboard'
+import { clipboardColor, clipboardDecision, clipboardDisplayTitle, clipboardFormatJson, clipboardListSubtitle, clipboardPollBackoffMs, clipboardResult, clipboardResults, clipboardSelection, clipboardSummary, clipboardTime, clipboardUrl, clipboardWithSources, clipboardSources, clipboardSourceName, clipboardSnippetTitle, friendlyErrorMessage, isTransientBridgeError, maxClipboardPollFailures } from '../functions/clipboard'
 import { pairingDigits, plural } from '../functions/format'
 import { actionLabelFor, composeResults, fileResults, fileTabMinimum, inlineFileMinimum, isRankable, nextCategory, secondaryActions } from '../functions/launcher-results'
 import { emojiResults } from '../functions/emoji'
@@ -1363,6 +1363,12 @@ async function copyCodeBlock(code) {
   try { await clipboard.writeText(code); showToast('Code copied') }
   catch (reason) { fail(reason) }
 }
+async function copyFormattedClipboardJson() {
+  const formatted = clipboardFormatJson(active()?.content || '')
+  if (!formatted) return
+  try { await clipboard.writeText(formatted); historyActionStatus.set('Formatted JSON copied.'); showToast('Formatted JSON copied') }
+  catch (reason) { fail(reason) }
+}
 const queryHistory: string[] = []
 let queryHistoryIndex = -1
 let queryDraft = ''
@@ -1547,6 +1553,17 @@ const paletteShortcutReference = [
   ['Switch modes', '⌘ [ / ⌘ ]'],
   ['Keyboard shortcuts cheatsheet', '⌘ /'],
   ['Open Settings', '⌘ ,'],
+]
+const instantCommandReference = [
+  ['Math & discounts', '5! · 2(3+4) · 20% off 80 · $85 * 1.18'],
+  ['Units & heights', '5\'11" to cm · 1 Gbps to MB/s · 24 px to rem'],
+  ['World clock & TZ', 'time in tokyo · 3pm pst in london · in 30 days · week'],
+  ['Colors & Tailwind', '#0c0c0ecc · contrast #fff #000 · mix #fff #000 30% · tw 12'],
+  ['Dev references', 'http 429 · port 5432 · chmod 755 · sig 9 · ascii 65 · char 🚀'],
+  ['Network & tokens', '192.168.1.0/24 · ip 10.0.0.1 · pwgen 24 · passphrase 5 · token 32 · nanoid'],
+  ['Hashes & codecs', 'sha256 hello · crc32 hello · base64 hi · qs a=1&b=2 · hex hi · htmlencode'],
+  ['Versions & ratios', 'semver 1.2.2 · aspect 2560x1600 · pct 50 of 200 · change 80 to 100'],
+  ['Web !bangs', '!g · !gh · !mdn · !npm · !crates · !pypi · !hn · !px · !yt · !w · !so'],
 ]
 const currentMode = derived(() => modeById(category()))
 const savedCommands = () => items().filter(item => ['quicklink', 'snippet'].includes(item.kind))
@@ -1791,6 +1808,16 @@ function key(event) {
   if (settings() && !themeEditor() && event.metaKey && event.key.toLowerCase() === 'f') {
     event.preventDefault()
     settingsSearch.current?.focus()
+    return
+  }
+  if (settings() && !themeEditor() && event.target === settingsSearch.current && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+    const sections = visibleSettings()
+    if (sections.length) {
+      event.preventDefault()
+      const idx = Math.max(0, sections.findIndex(item => item.id === settingsSection()))
+      const next = (idx + (event.key === 'ArrowDown' ? 1 : -1) + sections.length) % sections.length
+      chooseSettings(sections[next]!.id)
+    }
     return
   }
   if (event.key === 'Escape') {
@@ -2108,10 +2135,15 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <div aria-hidden="true" :style="'height:' + viewport().bottom + 'px;flex-shrink:0'"></div>
     </div>
     <aside :if="category() === 'clipboard' && active()" class="clipboard-preview" aria-label="Clipboard preview">
-      <div class="clipboard-preview-heading"><strong>Preview</strong><span>{{ clipboardSummary(active().content) }}</span></div>
+      <div class="clipboard-preview-heading"><span class="clipboard-preview-title"><strong>Preview</strong><span :if="clipboardColor(active().content)" class="clipboard-color-dot" :style="'background:' + clipboardColor(active().content)" aria-hidden="true"></span></span><span>{{ clipboardSummary(active().content) }}</span></div>
       <p class="clipboard-preview-time">{{ clipboardTime(active().capturedAt) }}</p>
       <pre aria-label="Selected clipboard text">{{ active().content }}</pre>
-      <div class="clipboard-preview-actions"><button type="button" class="text-action" @click="copyAndKeepBrowsing()" :disabled="saving() || historyClearing()" aria-label="Copy and keep browsing" title="Copy and keep browsing (Command Return)">Copy <kbd>⌘ ↵</kbd></button><button type="button" class="text-action" @click="saveAsSnippet()" :disabled="saving() || historyClearing()" aria-label="Save as snippet" title="Save as snippet (Command S)">Save as snippet <kbd>⌘ S</kbd></button></div>
+      <div class="clipboard-preview-actions">
+        <button type="button" class="text-action" @click="copyAndKeepBrowsing()" :disabled="saving() || historyClearing()" aria-label="Copy and keep browsing" title="Copy and keep browsing (Command Return)">Copy <kbd>⌘ ↵</kbd></button>
+        <button type="button" class="text-action" @click="saveAsSnippet()" :disabled="saving() || historyClearing()" aria-label="Save as snippet" title="Save as snippet (Command S)">Save as snippet <kbd>⌘ S</kbd></button>
+        <button :if="clipboardUrl(active().content)" type="button" class="text-action" @click="openLink(clipboardUrl(active().content), 'clipboard')" :disabled="saving() || historyClearing()">Open URL ↗</button>
+        <button :if="clipboardFormatJson(active().content)" type="button" class="text-action" @click="copyFormattedClipboardJson()" :disabled="saving() || historyClearing()">Format JSON</button>
+      </div>
       <p :if="historyActionStatus()" class="clipboard-action-status" role="status" aria-live="polite">{{ historyActionStatus() }}</p>
     </aside>
     </div>
@@ -2211,6 +2243,12 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     <div class="shortcut-reference">
       <div :for="(entry, index) in paletteShortcutReference" :key="index" class="shortcut-ref-row"><span>{{ entry[0] }}</span><kbd>{{ entry[1] }}</kbd></div>
     </div>
+    <details class="instant-reference">
+      <summary>Offline instant commands &amp; !bangs</summary>
+      <div class="shortcut-reference">
+        <div :for="(entry, index) in instantCommandReference" :key="index" class="instant-ref-row"><span>{{ entry[0] }}</span><code>{{ entry[1] }}</code></div>
+      </div>
+    </details>
       </section>
       <section :if="settingsSection() === 'appearance'" class="settings-group">
     <h2>Make yourself at home.</h2><p class="help">Follow your Mac, or choose an appearance for Scout.</p>
@@ -2719,6 +2757,13 @@ header input:focus-visible { outline: none; }
 .detail-code-wrap .detail-code { margin: 0; border: 0; border-radius: 0; }
 .shortcut-reference { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .shortcut-ref-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--muted); }
+.instant-reference { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.instant-reference summary { cursor: pointer; font-size: 12px; font-weight: 500; color: var(--ink); }
+.instant-ref-row { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
+.instant-ref-row:last-child { border-bottom: 0; }
+.instant-ref-row code { font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); overflow-wrap: anywhere; }
+.clipboard-preview-title { display: inline-flex; align-items: center; gap: 6px; }
+.clipboard-color-dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--ink) 24%, transparent); }
 .placeholder-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 6px; }
 .placeholder-chip { padding: 2px 7px; border: 1px solid var(--line); border-radius: 5px; background: color-mix(in srgb, var(--selected) 72%, transparent); color: var(--muted); font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .placeholder-chip:hover { border-color: var(--selected-border); color: var(--ink); }
