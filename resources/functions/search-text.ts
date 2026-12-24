@@ -1,5 +1,8 @@
-/** Fold Latin accents and compatibility forms without removing other scripts' vowels. */
+const nonAscii = /[^\x00-\x7F]/
+
+/** Fold Latin accents and compatibility forms without removing other scripts' vowels. Fast-paths pure ASCII. */
 export function normalizeSearchText(value: string): string {
+  if (!nonAscii.test(value)) return value.toLowerCase()
   return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase()
 }
 

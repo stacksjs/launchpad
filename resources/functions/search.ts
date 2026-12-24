@@ -31,11 +31,15 @@ export interface Result {
   color?: string
 }
 
+const titleCollator = new Intl.Collator()
+const nonAscii = /[^\x00-\x7F]/
 const splitWords = (value: string) => value.split(/[^\p{L}\p{N}+#]+/u).filter(Boolean)
 function prepareField(value: string) {
   const text = normalizeSearchText(value)
   const parts = text.split(/[\s._/-]+/).filter(Boolean)
-  return { text, compact: text.replace(/[\s._-]+/gu, ''), parts, tokens: splitWords(text), initials: parts.map(word => word[0] || '').join('') }
+  let initials = ''
+  for (let index = 0; index < parts.length; index++) initials += parts[index]![0] || ''
+  return { text, compact: text.replace(/[\s._-]+/gu, ''), parts, tokens: splitWords(text), initials }
 }
 type SearchField = ReturnType<typeof prepareField>
 
@@ -43,7 +47,9 @@ type SearchField = ReturnType<typeof prepareField>
 export function cacheResultQueries(search: (input: string, category: string) => Result[], capacity = 64) {
   const cache = new Map<string, Result[]>()
   return (input: string, category = 'all'): Result[] => {
-    const key = JSON.stringify([category, input.trim().toLocaleLowerCase()])
+    const trimmed = input.trim()
+    const lowered = nonAscii.test(trimmed) ? trimmed.toLocaleLowerCase() : trimmed.toLowerCase()
+    const key = `${category}\0${lowered}`
     const previous = cache.get(key)
     if (previous) {
       cache.delete(key)
@@ -61,46 +67,95 @@ export function cacheResultQueries(search: (input: string, category: string) => 
 export function createResultSearch(items: readonly Result[]) {
   const prepared = items.map((item) => {
     const title = prepareField(item.title)
-    const aliases = [...new Set([item.alias, ...(item.searchAliases ?? []), ...(item.kind === 'application' ? parseApplicationAliases(item.aliases) : [])].filter((value): value is string => Boolean(value)).map(normalizeSearchText))].map(prepareField)
-    return { item, title, aliases, fields: [title, ...aliases], versionless: withoutVersion(title.text), description: splitWords(normalizeSearchText(item.searchText || '')), order: 0 }
+    const rawAliases: string[] = []
+    if (item.alias) rawAliases.push(item.alias)
+    if (item.searchAliases) rawAliases.push(...item.searchAliases)
+    if (item.kind === 'application' && item.aliases) rawAliases.push(...parseApplicationAliases(item.aliases))
+    let aliases: SearchField[] = []
+    if (rawAliases.length) {
+      const seen = new Set<string>()
+      aliases = []
+      for (let index = 0; index < rawAliases.length; index++) {
+        const folded = normalizeSearchText(rawAliases[index]!)
+        if (!folded || seen.has(folded)) continue
+        seen.add(folded)
+        aliases.push(prepareField(folded))
+      }
+    }
+    return {
+      item,
+      title,
+      aliases,
+      fields: aliases.length ? [title, ...aliases] : [title],
+      versionless: withoutVersion(title.text),
+      description: item.searchText ? splitWords(normalizeSearchText(item.searchText)) : [],
+      order: 0,
+    }
   })
   // Explicit favorites lead each relevance tier. Frequency is never capped; recency breaks frequency ties.
-  const compare = (a: typeof prepared[number], b: typeof prepared[number]) => Number(Boolean(b.item.favorite)) - Number(Boolean(a.item.favorite)) || (b.item.launches ?? 0) - (a.item.launches ?? 0) || (b.item.lastUsed ?? 0) - (a.item.lastUsed ?? 0) || Number(b.item.kind === 'application') - Number(a.item.kind === 'application') || a.item.title.localeCompare(b.item.title)
+  const compare = (a: typeof prepared[number], b: typeof prepared[number]) => Number(Boolean(b.item.favorite)) - Number(Boolean(a.item.favorite)) || (b.item.launches ?? 0) - (a.item.launches ?? 0) || (b.item.lastUsed ?? 0) - (a.item.lastUsed ?? 0) || Number(b.item.kind === 'application') - Number(a.item.kind === 'application') || titleCollator.compare(a.item.title, b.item.title)
   const ordered = prepared.slice().sort(compare)
   for (let index = 1; index < ordered.length; index++) ordered[index]!.order = ordered[index - 1]!.order + (compare(ordered[index - 1]!, ordered[index]!) === 0 ? 0 : 1)
-  const byKey = new Map(prepared.map(entry => [entry.item.key, entry]))
+  const byKey = new Map<string, typeof prepared[number]>()
+  const byCategory = new Map<string, typeof prepared>()
+  for (let index = 0; index < ordered.length; index++) {
+    const entry = ordered[index]!
+    byKey.set(entry.item.key, entry)
+    let bucket = byCategory.get(entry.item.kind)
+    if (!bucket) {
+      bucket = []
+      byCategory.set(entry.item.kind, bucket)
+    }
+    bucket.push(entry)
+  }
   const defaults = new Map<string, Result[]>()
   const search = (input: string, category = 'all', keys?: readonly string[]): Result[] => {
     const query = normalizeSearchText(input.trim())
     if (!query && !keys) {
-      if (!defaults.has(category)) defaults.set(category, ordered.filter(entry => category === 'all' || entry.item.kind === category).map(entry => entry.item))
-      return defaults.get(category)!
+      let cachedDefault = defaults.get(category)
+      if (!cachedDefault) {
+        const list = category === 'all' ? ordered : (byCategory.get(category) ?? [])
+        cachedDefault = list.map(entry => entry.item)
+        defaults.set(category, cachedDefault)
+      }
+      return cachedDefault
     }
     const queryWords = splitWords(query)
     const compactQuery = query.replace(/\s+/gu, '')
-    const appQuery = query.replace(/\.app$/u, '').trimEnd()
+    const appQuery = query.endsWith('.app') ? query.slice(0, -4).trimEnd() : query
     const appWords = appQuery === query ? queryWords : splitWords(appQuery)
     const appCompact = appQuery.replace(/[\s._-]+/gu, '')
-    const candidates = keys ? keys.flatMap((key) => {
-      const entry = byKey.get(key)
-      return entry ? [entry] : []
-    }) : prepared
-    const matches = candidates.flatMap(({ item, title, aliases, fields, versionless, description, order }) => {
-      if (category !== 'all' && item.kind !== category) return []
+    let candidates: typeof prepared
+    if (keys) {
+      candidates = []
+      for (let index = 0; index < keys.length; index++) {
+        const entry = byKey.get(keys[index]!)
+        if (entry && (category === 'all' || entry.item.kind === category)) candidates.push(entry)
+      }
+    }
+    else {
+      candidates = category === 'all' ? prepared : (byCategory.get(category) ?? [])
+    }
+    const matches: { item: Result, relevance: number, distance: number, order: number }[] = []
+    let fuzzyPool: { entry: typeof prepared[number], compact: string }[] | null = query ? [] : null
+    let hasIdentityMatch = false
+    for (let index = 0; index < candidates.length; index++) {
+      const entry = candidates[index]!
+      const { item, title, aliases, fields, versionless, description, order } = entry
       let relevance = 0
       let distance = 0
       if (query) {
-        const argument = quicklinkArgument(item, input)
+        const argument = item.kind === 'quicklink' ? quicklinkArgument(item, input) : null
         const application = item.kind === 'application'
-        const term = argument === null ? application ? appQuery : query : normalizeSearchText(item.alias || item.title)
-        const words = argument === null ? application ? appWords : queryWords : splitWords(term)
-        const compact = argument === null ? application ? appCompact : compactQuery : term.replace(/\s+/g, '')
-        if (!term) return []
+        const term = argument === null ? (application ? appQuery : query) : normalizeSearchText(item.alias || item.title)
+        const words = argument === null ? (application ? appWords : queryWords) : splitWords(term)
+        const compact = argument === null ? (application ? appCompact : compactQuery) : term.replace(/\s+/g, '')
+        if (!term) continue
         let abbreviation: number | null = null
         if (title.text === term || versionless === term || (application && title.compact === compact)) relevance = 6
         else if (aliases.some(alias => alias.text === term || (application && alias.compact === compact))) relevance = 5
         else if (title.text.startsWith(term) || title.parts.some(word => word.startsWith(term))) relevance = 4
-        else if (item.kind === 'application' && (abbreviation = fuzzyDistance(title, compact)) !== null && abbreviation <= 2) {
+        else if (application && (abbreviation = fuzzyDistance(title, compact)) !== null && abbreviation <= 2) {
           relevance = 4
           distance = abbreviation
         }
@@ -111,21 +166,35 @@ export function createResultSearch(items: readonly Result[]) {
           // Pantry descriptions remain scoped to the Pantry category so package prose never pollutes All search.
           const descriptionMatch = (category === 'pantry' || item.kind !== 'pantry') && description.length > 0 && words.length > 0 && words.every(word => fields.some(field => field.tokens.some(token => token.startsWith(word))) || description.some(token => token.startsWith(word)))
           if (!descriptionMatch) {
-            // Fuzzy names stay within one identity field. Descriptions never supply scattered letters.
-            const distances = fields.map(field => fuzzyDistance(field, compact)).filter((value): value is number => value !== null)
-            if (!distances.length) return []
-            relevance = 1
-            distance = Math.min(...distances)
+            // Defer fuzzy fallback: whenever any literal identity match exists, weak fuzzy matches are discarded.
+            if (!hasIdentityMatch && fuzzyPool) fuzzyPool.push({ entry, compact })
+            continue
           }
         }
         // In All search, clipboard history is secondary to named applications and commands so copied text never outranks an app name match.
         if (category === 'all' && item.kind === 'clipboard' && relevance > 2) relevance = 2
+        if (relevance >= 2) {
+          hasIdentityMatch = true
+          fuzzyPool = null
+        }
       }
-      return [{ item, relevance, distance, order }]
-    })
-    const hasIdentityMatch = Boolean(query) && matches.some(match => match.relevance >= 2)
-    return matches.filter(match => !hasIdentityMatch || match.relevance !== 1)
-      .sort((a, b) => b.relevance - a.relevance || a.distance - b.distance || a.order - b.order).map(value => value.item)
+      matches.push({ item, relevance, distance, order })
+    }
+    if (!hasIdentityMatch && fuzzyPool && fuzzyPool.length) {
+      for (let index = 0; index < fuzzyPool.length; index++) {
+        const { entry, compact } = fuzzyPool[index]!
+        let best = Infinity
+        for (let f = 0; f < entry.fields.length; f++) {
+          const dist = fuzzyDistance(entry.fields[f]!, compact)
+          if (dist !== null && dist < best) best = dist
+        }
+        if (best < Infinity) matches.push({ item: entry.item, relevance: 1, distance: best, order: entry.order })
+      }
+    }
+    matches.sort((a, b) => b.relevance - a.relevance || a.distance - b.distance || a.order - b.order)
+    const out = new Array<Result>(matches.length)
+    for (let index = 0; index < matches.length; index++) out[index] = matches[index]!.item
+    return out
   }
   const cached = cacheResultQueries(search)
   return (input: string, category = 'all', keys?: readonly string[]) => keys ? search(input, category, keys) : cached(input, category)
