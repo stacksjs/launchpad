@@ -214,3 +214,34 @@ export function clipboardSnippetTitle(content: string): string {
   }
   return title || 'Clipboard snippet'
 }
+
+/** Return a safe http/https URL when copied clipboard text is a standalone link. */
+export function clipboardUrl(content: string): string | null {
+  const trimmed = (content || '').trim()
+  if (!trimmed || trimmed.length > 2048 || /\s/.test(trimmed)) return null
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null
+  }
+  catch { return null }
+}
+
+/** Return a pretty-printed JSON string when copied clipboard text is a JSON object or array. */
+export function clipboardFormatJson(content: string): string | null {
+  const trimmed = (content || '').trim()
+  if (trimmed.length < 2 || trimmed.length > maxClipboardText) return null
+  const first = trimmed[0]
+  if (first !== '{' && first !== '[') return null
+  try {
+    const parsed = JSON.parse(trimmed)
+    if (!parsed || typeof parsed !== 'object') return null
+    return JSON.stringify(parsed, null, 2)
+  }
+  catch { return null }
+}
+
+/** Return a normalized hex color when copied clipboard text is a standalone #rgb/#rrggbb/#rrggbbaa color. */
+export function clipboardColor(content: string): string | null {
+  const trimmed = (content || '').trim()
+  return /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(trimmed) ? trimmed.toLowerCase() : null
+}

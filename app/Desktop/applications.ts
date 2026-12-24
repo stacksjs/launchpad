@@ -31,6 +31,8 @@ export function createApplicationDiscovery(roots = ['/Applications', '/System/Ap
     try {
       // Watch only discovery directories, never entire app resource trees.
       const watcher = watch(root, (_event, filename) => {
+        // Ignore hidden Finder metadata files (.DS_Store, .localized) so browsing /Applications never flushes app metadata.
+        if (filename && filename.startsWith('.')) return
         revision++
         if (filename && /\.app$/i.test(filename)) metadata.delete(join(root, filename))
         else metadata.clear()

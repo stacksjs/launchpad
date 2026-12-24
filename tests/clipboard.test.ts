@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { clipboardDecision, clipboardDisplayTitle, clipboardListSubtitle, clipboardPollBackoffMs, clipboardResult, clipboardResults, clipboardSelection, clipboardSummary, clipboardTime, clipboardTitle, clipboardWithSources, clipboardSources, clipboardSnippetTitle, friendlyErrorMessage, isTransientBridgeError, maxClipboardText } from '../resources/functions/clipboard'
+import { clipboardColor, clipboardDecision, clipboardDisplayTitle, clipboardFormatJson, clipboardListSubtitle, clipboardPollBackoffMs, clipboardResult, clipboardResults, clipboardSelection, clipboardSummary, clipboardTime, clipboardTitle, clipboardUrl, clipboardWithSources, clipboardSources, clipboardSnippetTitle, friendlyErrorMessage, isTransientBridgeError, maxClipboardText } from '../resources/functions/clipboard'
 
 test('only usable text within the model limit is saved', () => {
   expect(clipboardDecision('copied')).toBe('save')
@@ -125,4 +125,15 @@ test('transient bridge timeouts are recognised, backed off and rewritten cleanly
   expect(friendlyErrorMessage(new Error('craft bridge timed out for clipboard/historySnapshot'))).toBe('Scout could not reach the macOS clipboard right now. Try again.')
   expect(friendlyErrorMessage(new Error('craft bridge timed out for app/icon'))).toBe('Scout took too long to reach macOS. Try again.')
   expect(friendlyErrorMessage(new Error('History could not be cleared'))).toBe('History could not be cleared')
+})
+
+test('clipboard smart preview helpers detect safe URLs, JSON payloads, and hex colors', () => {
+  expect(clipboardUrl('https://stacksjs.org/docs')).toBe('https://stacksjs.org/docs')
+  expect(clipboardUrl('javascript:alert(1)')).toBeNull()
+  expect(clipboardUrl('not a url')).toBeNull()
+  expect(clipboardFormatJson('{"a":1,"b":[2]}')).toBe('{\n  "a": 1,\n  "b": [\n    2\n  ]\n}')
+  expect(clipboardFormatJson('hello')).toBeNull()
+  expect(clipboardColor('#0C0C0E')).toBe('#0c0c0e')
+  expect(clipboardColor('#ff3b30cc')).toBe('#ff3b30cc')
+  expect(clipboardColor('red')).toBeNull()
 })
