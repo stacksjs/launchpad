@@ -61,6 +61,12 @@ Settings. Every search ends with a web search row, using the engine chosen in Se
 **Emoji.** Start with a colon (`:rocket`) or use the Emoji tab. Return copies. Your own use
 ranks first and ties follow the catalog, where common emoji come first.
 
+**Dictionary and spell-check.** Type `define <word>` (or `dict <word>`) to look up a word in
+macOS's built-in system dictionaries completely offline, or `spell <word>` to check spelling and
+browse corrections. Return copies the definition or chosen correction, Shift Command C copies the
+headword, and Command Y opens the full formatted entry in Detail. Looked-up words are never saved
+or recorded in activity.
+
 **Windows, People and Calendar.** Live views of the apps that own them, shown only on
 their tabs. Windows needs the Accessibility permission, Contacts and Calendar need
 Automation. See [PRIVACY.md](../PRIVACY.md).

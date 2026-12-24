@@ -198,6 +198,10 @@ export function detailFor(result: Pick<Result, 'kind' | 'title' | 'subtitle' | '
       : parseDetail(text)
     return { title: result.title, subtitle: result.subtitle, blocks }
   }
+  if (result.kind === 'dictionary') {
+    if (text.length < 48) return null
+    return { title: result.title, subtitle: result.subtitle, blocks: parseDetail(text) }
+  }
   if (result.kind !== 'clipboard' && result.kind !== 'snippet') return null
   if (text.length < detailMinimum) return null
   return { title: result.title, subtitle: result.subtitle, blocks: parseDetail(text) }

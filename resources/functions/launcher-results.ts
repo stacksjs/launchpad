@@ -1,6 +1,7 @@
 import { clipboardResults } from './clipboard'
 import { conversionResult } from './convert'
 import type { RatesState } from './convert'
+import { parseDictionaryQuery } from './dictionary'
 import { emojiQuery } from './emoji'
 import { instantResults } from './instant'
 import { idleVisible } from './result-list'
@@ -30,6 +31,8 @@ export interface ComposeInputs {
   selection?: readonly Result[]
   /** Saved logins by title, already narrowed to the query. */
   passwords?: readonly Result[]
+  /** Offline macOS dictionary definitions and spelling suggestions. */
+  dictionary?: readonly Result[]
   rates: RatesState
   settings: SearchSettings
   calculate: (input: string) => string | null
@@ -89,6 +92,13 @@ export function composeResults(input: ComposeInputs): Result[] {
   const emoji = emojiQuery(query)
   if (emoji !== null) return input.searchEmoji(emoji, 'emoji')
 
+  const dictQuery = parseDictionaryQuery(query)
+  if (dictQuery !== null) {
+    const dictRows = [...(input.dictionary ?? [])]
+    const web = webSearchResult(query, input.settings.web)
+    return web ? [...dictRows, web] : dictRows
+  }
+
   const found = input.searchLocal(query, 'all')
   if (!text) return found.filter(idleVisible)
 
@@ -105,7 +115,7 @@ export function composeResults(input: ComposeInputs): Result[] {
 
 /** Only things with a stable identity earn favorites and launch counts. Paths, people, windows and events do not. */
 export function isRankable(kind: string): boolean {
-  return !['calculator', 'file', 'window', 'contact', 'event', 'music', 'password', 'web', 'setup', 'pantry', 'mode'].includes(kind)
+  return !['calculator', 'file', 'window', 'contact', 'event', 'music', 'password', 'web', 'setup', 'pantry', 'mode', 'dictionary'].includes(kind)
 }
 
 export function actionLabelFor(kind: string | undefined): string {
@@ -121,9 +131,9 @@ export function actionLabelFor(kind: string | undefined): string {
 
 export interface SecondaryAction { reveal: boolean, copy: string }
 
-/** Command Return reveals a file in Finder; Shift Command C copies its path, URL, email address or phone number. */
+/** Command Return reveals a file in Finder; Shift Command C copies its path, URL, email address, phone number or headword. */
 export function secondaryActions(item: Pick<Result, 'kind' | 'content' | 'detail'> | undefined): SecondaryAction {
-  return { reveal: item?.kind === 'file', copy: item?.kind === 'file' ? item.content : item?.kind === 'contact' || item?.kind === 'bookmark' || item?.kind === 'github' ? item.detail ?? '' : '' }
+  return { reveal: item?.kind === 'file', copy: item?.kind === 'file' ? item.content : item?.kind === 'contact' || item?.kind === 'bookmark' || item?.kind === 'github' || item?.kind === 'dictionary' ? item.detail ?? '' : '' }
 }
 
 export interface FileRow { path: string, name: string, folder: string, directory: boolean }

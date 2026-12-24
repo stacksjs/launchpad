@@ -27,6 +27,7 @@ import { createClipboardQueue } from '../functions/clipboard-queue'
 import { clipboardColor, clipboardDecision, clipboardDisplayTitle, clipboardFormatJson, clipboardListSubtitle, clipboardPollBackoffMs, clipboardResult, clipboardResults, clipboardSelection, clipboardSummary, clipboardTime, clipboardUrl, clipboardWithSources, clipboardSources, clipboardSourceName, clipboardSnippetTitle, friendlyErrorMessage, isTransientBridgeError, maxClipboardPollFailures } from '../functions/clipboard'
 import { pairingDigits, plural } from '../functions/format'
 import { actionLabelFor, composeResults, fileResults, fileTabMinimum, inlineFileMinimum, isRankable, nextCategory, secondaryActions } from '../functions/launcher-results'
+import { dictionaryResults, parseDictionaryQuery } from '../functions/dictionary'
 import { emojiResults } from '../functions/emoji'
 import { defaultSearchSettings, readSearchSettings, webEngines } from '../functions/search-settings'
 import { systemCommand, systemCommandResults } from '../functions/system-commands'
@@ -78,6 +79,7 @@ const contactItems = state<Result[]>([])
 const eventItems = state<Result[]>([])
 const musicItems = state<Result[]>([])
 const passwordItems = state<Result[]>([])
+const dictionaryItems = state<Result[]>([])
 const sourceNote = state('')
 const sourceLoading = state(false)
 const exchangeRates = state<{ rates: Record<string, number>, updatedAt: number } | null>(null)
@@ -334,7 +336,7 @@ const searchEmoji = (input, scope) => emojiIndex()(input, scope)
 const matchedResults = derived(() => {
   if (category() === 'pantry') return searchPackages()(query())
   if (category() === 'github') return githubCommands()
-  return composeResults({ category: category(), query: query(), clipboardSource: historySource(), searchLocal: searchLocal(), searchEmoji, files: fileItems(), windows: windowItems(), contacts: contactItems(), events: eventItems(), music: musicItems(), selection: selectionRows(), passwords: passwordRows(), rates: ratesState(), settings: searchSettings(), calculate, browsing: Boolean(browsePath()), home: homePath() })
+  return composeResults({ category: category(), query: query(), clipboardSource: historySource(), searchLocal: searchLocal(), searchEmoji, files: fileItems(), windows: windowItems(), contacts: contactItems(), events: eventItems(), music: musicItems(), selection: selectionRows(), passwords: passwordRows(), dictionary: dictionaryItems(), rates: ratesState(), settings: searchSettings(), calculate, browsing: Boolean(browsePath()), home: homePath() })
 })
 const showSuggested = derived(() => category() === 'all' && !query().trim() && !selectionRows().length)
 const suggested = derived(() => showSuggested() ? suggestedResults(matchedResults()) : { items: matchedResults(), count: 0 })
@@ -356,7 +358,7 @@ const gridMode = derived(() => usesGrid(category()))
 const gridColumnCount = state(gridColumns(0))
 const viewport = derived(() => gridMode() ? gridWindow(results().length, resultScrollTop(), resultViewportHeight(), gridColumnCount()) : resultWindow(results().length, resultScrollTop(), resultViewportHeight(), resultSections()), { equals: (a, b) => a.start === b.start && a.end === b.end && a.top === b.top && a.bottom === b.bottom })
 const resultSlots = derived(() => {
-  items(); records(); catalog(); pantryInstalled(); githubItems(); fileItems(); windowItems(); contactItems(); eventItems(); musicItems(); passwordItems(); extensionRows(); searchSettings()
+  items(); records(); catalog(); pantryInstalled(); githubItems(); fileItems(); windowItems(); contactItems(); eventItems(); musicItems(); passwordItems(); dictionaryItems(); extensionRows(); searchSettings()
   return createResultSlots()
 })
 // Emoji and symbols use a compact grid; ordinary results retain their complete virtualized list.
@@ -609,7 +611,7 @@ async function reload() {
 let browseEpoch = 0
 function focusSearch() {
   browseEpoch++
-  batch(() => { query.set(''); category.set('all'); browsePath.set(''); fileItems.set([]); selected.set(0) })
+  batch(() => { query.set(''); category.set('all'); browsePath.set(''); fileItems.set([]); dictionaryItems.set([]); selected.set(0) })
   void nextTick(() => search.current?.focus())
 }
 function clearQuery() {
@@ -1133,7 +1135,23 @@ const loadMusic = createLatest((text) => text.trim() ? sources.music(text) : sou
   error: (reason) => { musicShown = false; musicItems.set([]); sourceFailure(reason) },
   done: () => sourceLoading.set(false),
 }, { serial: true })
+const loadDictionary = createLatest(async (request: { mode: 'define' | 'spell', word: string }, signal) => {
+  const response = await fetch(`/api/dictionary?mode=${encodeURIComponent(request.mode)}&q=${encodeURIComponent(request.word)}`, { signal, cache: 'no-store' })
+  if (!response.ok) throw new Error('System dictionary is unavailable.')
+  return await response.json()
+}, {
+  start: () => sourceLoading.set(true),
+  result: (body) => {
+    const rows = dictionaryResults(body.data)
+    dictionaryItems.set(rows)
+    if (!rows.length && body.data?.word) sourceNote.set(`No definition or spelling suggestions found for "${body.data.word}".`)
+    else sourceNote.set('')
+  },
+  error: (reason) => { dictionaryItems.set([]); sourceFailure(reason) },
+  done: () => sourceLoading.set(false),
+})
 const searchFiles = useDebounce((text) => { void loadFiles(text) }, 150)
+const searchDictionary = useDebounce((request: { mode: 'define' | 'spell', word: string }) => { void loadDictionary(request) }, 120)
 const searchContacts = useDebounce((text) => { void loadContacts(text) }, 300)
 const searchMusic = useDebounce((text) => { void loadMusic(text) }, 300)
 const searchableVisible = derived(() => paletteVisible() && !settings() && !editor() && !packageDetail())
@@ -1142,9 +1160,21 @@ effect(() => {
   const text = query().trim()
   const visible = searchableVisible()
   const enabled = searchSettings().files
-  searchFiles.cancel(); searchContacts.cancel(); searchMusic.cancel(); loadFiles.cancel(); loadContacts.cancel()
+  searchFiles.cancel(); searchDictionary.cancel(); searchContacts.cancel(); searchMusic.cancel(); loadFiles.cancel(); loadDictionary.cancel(); loadContacts.cancel()
   sourceLoading.set(false)
   if (!visible) return
+  if (mode === 'all') {
+    const dict = parseDictionaryQuery(text)
+    if (dict) {
+      fileItems.set([])
+      searchDictionary(dict)
+      return
+    }
+    dictionaryItems.set([])
+  }
+  else {
+    dictionaryItems.set([])
+  }
   if (mode === 'file' && browsePath()) return
   if (mode === 'file' || mode === 'all') {
     const wanted = text.length >= (mode === 'file' ? fileTabMinimum : inlineFileMinimum) && !text.startsWith(':') && calculate(text) === null
@@ -2197,6 +2227,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
           <span :if="item.kind === 'music'" class="i-f7-music-note"></span>
           <span :if="item.kind === 'emoji'" class="i-f7-smiley"></span>
           <span :if="item.kind === 'password'" class="i-f7-lock"></span>
+          <span :if="item.kind === 'dictionary'" class="i-f7-book"></span>
           <span :if="item.kind === 'mode'" class="i-f7-square-stack-3d-up"></span>
         </span>
         <span class="result-copy"><span class="result-title" :title="item.title">{{ clipboardDisplayTitle(item) }}</span><span class="result-subtitle" :title="item.subtitle">{{ category() === 'clipboard' ? clipboardListSubtitle(item) : item.subtitle }}</span></span>
