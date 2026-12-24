@@ -1,5 +1,38 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/scout/compare/v1.3.0...v1.3.1)
+
+## ✨ Features
+
+- **companion**: add encrypted local-network companion bridge and SwiftUI iOS package (#32) ([4ba2eea](https://github.com/stacksjs/scout/commit/4ba2eea)) _(by Chris Breuer)_ ([#32](https://github.com/stacksjs/scout/issues/32))
+- **snippets**: add opt-in inline snippet expansion matcher, settings, and per-snippet triggers (#18) ([f0fefe1](https://github.com/stacksjs/scout/commit/f0fefe1)) _(by Chris Breuer)_ ([#18](https://github.com/stacksjs/scout/issues/18))
+- **workflows**: add declarative workflow engine, visual chain editor, debugger, and JSON import/export (#17) ([0ff0422](https://github.com/stacksjs/scout/commit/0ff0422)) _(by Chris Breuer)_ ([#17](https://github.com/stacksjs/scout/issues/17))
+- **shell**: add direct-download saved shell commands with escaping and confirmation (#25) ([8b4eeb2](https://github.com/stacksjs/scout/commit/8b4eeb2)) _(by Chris Breuer)_ ([#25](https://github.com/stacksjs/scout/issues/25))
+- **clipboard**: support images and file pasteboard entries with disk media store (#19) ([be3797b](https://github.com/stacksjs/scout/commit/be3797b)) _(by Chris Breuer)_ ([#19](https://github.com/stacksjs/scout/issues/19))
+- **files**: add Quick Look preview and safe file actions with Trash confirmation (#22) ([c32a361](https://github.com/stacksjs/scout/commit/c32a361)) _(by Chris Breuer)_ ([#22](https://github.com/stacksjs/scout/issues/22))
+- **files**: add user-selected search folders with persistent sandbox access (#4) ([0bd4f3d](https://github.com/stacksjs/scout/commit/0bd4f3d)) _(by Chris Breuer)_ ([#4](https://github.com/stacksjs/scout/issues/4))
+- **usage**: add local Year in Review card with Copy as Image and PNG export (#8) ([e448a95](https://github.com/stacksjs/scout/commit/e448a95)) _(by Chris Breuer)_ ([#8](https://github.com/stacksjs/scout/issues/8))
+- **dictionary**: add offline macOS dictionary definitions and spell-check (#28) ([196546c](https://github.com/stacksjs/scout/commit/196546c)) _(by Chris Breuer)_ ([#28](https://github.com/stacksjs/scout/issues/28))
+- **marketing**: redesign Scout landing page with Rex cinema bento layout ([285ede4](https://github.com/stacksjs/scout/commit/285ede4)) _(by Chris Breuer)_ ([#36](https://github.com/stacksjs/scout/issues/36))
+- **marketing**: add server syntax highlighter, boot script, and Scout scene data ([d663beb](https://github.com/stacksjs/scout/commit/d663beb)) _(by Chris Breuer)_
+
+## 🐛 Bug Fixes
+
+- **site**: achieve 100 Lighthouse scores and fix Linux shell fallback in CI ([7984616](https://github.com/stacksjs/scout/commit/7984616)) _(by Chris Breuer)_
+
+## 📝 Documentation
+
+- **planning**: add sandbox capability matrix and AI subscription allowance design ([31499aa](https://github.com/stacksjs/scout/commit/31499aa)) _(by Chris Breuer)_
+- **changelog**: link GitHub authors and drop self-release entry for v1.3.0 ([27ebe7d](https://github.com/stacksjs/scout/commit/27ebe7d)) _(by Chris Breuer)_
+
+## 🔧 Chores
+
+- release v1.3.1 ([1bcf1af](https://github.com/stacksjs/scout/commit/1bcf1af)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/scout/compare/v1.2.2...v1.3.0)
 
 ## ✨ Features
