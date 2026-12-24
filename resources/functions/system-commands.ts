@@ -41,10 +41,17 @@ set volume output volume target`, 'macOS') },
   { id: 'volume-down', title: 'Volume Down', subtitle: 'System · Lower the output volume', aliases: ['quieter', 'decrease volume', 'turn it down'], plan: script(`set target to (output volume of (get volume settings)) - 10
 if target < 0 then set target to 0
 set volume output volume target`, 'macOS') },
+  { id: 'volume-50', title: 'Set Volume to 50%', subtitle: 'System · Set output volume to half', aliases: ['half volume', 'volume 50', 'medium volume'], plan: script('set volume output volume 50', 'macOS') },
+  { id: 'volume-100', title: 'Set Volume to 100%', subtitle: 'System · Set output volume to maximum', aliases: ['max volume', 'full volume', 'volume 100'], plan: script('set volume output volume 100', 'macOS') },
+  { id: 'toggle-dock-autohide', title: 'Toggle Dock Auto-Hide', subtitle: 'System · Show or automatically hide the Dock', aliases: ['dock autohide', 'hide dock', 'show dock'], plan: script('tell application "System Events" to tell dock preferences to set autohide to not autohide', 'System Events') },
+  { id: 'open-home', title: 'Open Home Folder', subtitle: 'System · Open your Home folder in Finder', aliases: ['home folder', 'finder home'], plan: script('tell application "Finder"\nopen home\nactivate\nend tell', 'Finder') },
+  { id: 'open-documents', title: 'Open Documents', subtitle: 'System · Open your Documents folder in Finder', aliases: ['documents folder', 'finder documents'], plan: script('tell application "Finder"\nopen (path to documents folder)\nactivate\nend tell', 'Finder') },
   { id: 'open-downloads', title: 'Open Downloads', subtitle: 'System · Open your Downloads folder in Finder', aliases: ['downloads folder', 'finder downloads'], plan: script('tell application "Finder"\nopen (path to downloads folder)\nactivate\nend tell', 'Finder') },
   { id: 'open-desktop', title: 'Open Desktop', subtitle: 'System · Open your Desktop folder in Finder', aliases: ['desktop folder', 'finder desktop'], plan: script('tell application "Finder"\nopen (path to desktop folder)\nactivate\nend tell', 'Finder') },
   { id: 'open-applications', title: 'Open Applications Folder', subtitle: 'System · Open the Applications folder in Finder', aliases: ['apps folder', 'applications folder'], plan: script('tell application "Finder"\nopen (path to applications folder)\nactivate\nend tell', 'Finder') },
+  { id: 'open-utilities', title: 'Open Utilities Folder', subtitle: 'System · Open the Utilities folder in Finder', aliases: ['utilities folder', 'finder utilities'], plan: script('tell application "Finder"\nopen (path to utilities folder)\nactivate\nend tell', 'Finder') },
   { id: 'open-trash', title: 'Open Trash', subtitle: 'System · View items in the Trash', aliases: ['show trash', 'view trash', 'open bin'], plan: script('tell application "Finder"\nopen trash\nactivate\nend tell', 'Finder') },
+  { id: 'close-finder-windows', title: 'Close All Finder Windows', subtitle: 'System · Close every open Finder window', aliases: ['close finder', 'tidy finder'], plan: script('tell application "Finder" to close every window', 'Finder') },
   { id: 'restart-finder', title: 'Restart Finder', subtitle: 'System · Relaunch Finder windows', aliases: ['relaunch finder', 'kill finder'], plan: { type: 'spawn', command: '/usr/bin/killall', args: ['Finder'] } },
   { id: 'restart-dock', title: 'Restart Dock', subtitle: 'System · Relaunch the macOS Dock', aliases: ['relaunch dock', 'kill dock'], plan: { type: 'spawn', command: '/usr/bin/killall', args: ['Dock'] } },
 ]

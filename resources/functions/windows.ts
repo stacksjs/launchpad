@@ -36,8 +36,14 @@ const token = (entry: WindowEntry) => JSON.stringify({ pid: entry.pid, index: en
 
 export function windowResults(entries: readonly WindowEntry[]): Result[] {
   return entries.map(entry => ({
-    key: `window:${entry.pid}:${entry.index}`, title: entry.title || 'Untitled window', subtitle: `${entry.app} · Window`, kind: 'window', content: token(entry),
-    searchAliases: [entry.app], searchText: entry.app,
+    key: `window:${entry.pid}:${entry.index}`,
+    title: entry.title || `Window ${entry.index}`,
+    subtitle: `${entry.app} · Window`,
+    kind: 'window',
+    content: token(entry),
+    detail: entry.title || entry.app,
+    searchAliases: [entry.app],
+    searchText: entry.app,
   }))
 }
 
