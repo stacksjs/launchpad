@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { asciiResult, aspectResult, bangSearchResult, baseConversionResult, chmodResult, cidrResult, colorMixResult, colorResults, contrastResult, crc32Hex, cronResult, dateToEpochResult, directPathResult, directUrlResult, durationResult, hashResult, httpStatusResult, instantResults, ipInfoResult, jsonResults, jwtResult, loremResult, passwordResult, percentChangeResult, portResult, queryStringResult, relativeDateResult, romanResult, semverResults, sha256Hex, signalResult, tailwindSpacingResult, textAndTimeResults, timezoneConvertResult, tokenResult, unicodeResult, utilityResults, weekResult } from '../resources/functions/instant'
+import { asciiResult, aspectResult, bangSearchResult, baseConversionResult, chmodResult, cidrResult, clampResult, colorMixResult, colorResults, contrastResult, crc32Hex, cronResult, dateToEpochResult, diceResult, directPathResult, directUrlResult, durationResult, hashResult, httpStatusResult, instantResults, ipInfoResult, jsonResults, jwtResult, loremResult, mimeResult, passwordResult, percentChangeResult, portResult, queryStringResult, regexResult, relativeDateResult, romanResult, semverResults, sha256Hex, signalResult, tailwindSpacingResult, textAndTimeResults, timezoneConvertResult, tokenResult, transferTimeResult, unicodeResult, utilityResults, weekResult } from '../resources/functions/instant'
 
 test('hex, rgb and hsl colors convert accurately and carry a live hex swatch', () => {
   const fromHex = colorResults('#ff3b30')
@@ -248,4 +248,15 @@ test('timezone conversion, Tailwind spacing, semver, tokens, color mix, IPv4, si
   expect(asciiResult('ascii 65')?.content).toBe('A')
   expect(asciiResult('ascii A')?.content).toBe('65')
   expect(instantResults('tw 8')[0]?.content).toBe('2rem')
+
+  expect(cronResult('@daily')).toMatchObject({ content: '0 0 * * *' })
+  expect(cronResult('cron @hourly')?.title).toContain('Every hour')
+  expect(mimeResult('mime .svg')?.content).toBe('image/svg+xml')
+  expect(mimeResult('mime wasm')?.content).toBe('application/wasm')
+  expect(clampResult('clamp 16 24')?.content).toContain('clamp(1rem,')
+  expect(transferTimeResult('dl 10 GB at 100 Mbps')?.content).toBe('13m 20s')
+  expect(diceResult('roll 2d6+3', () => 4)?.content).toBe('11')
+  expect(diceResult('coin', () => 0)?.content).toBe('Heads')
+  expect(regexResult('regex /\\d+/g order 42 item 99')?.content).toBe('42, 99')
+  expect(regexResult('regex /(a+)+/ aaaaa')).toBeNull()
 })

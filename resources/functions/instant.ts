@@ -534,8 +534,25 @@ function describeCronField(value: string, unit: string, names?: readonly string[
   return value
 }
 
-/** Human-readable 5-field cron explainer ("cron 0 9 * * 1-5", "cron *\/5 * * * *"). */
+const cronMacros: Record<string, [schedule: string, expr: string]> = {
+  '@hourly': ['Every hour at :00', '0 * * * *'],
+  '@daily': ['Every day at 00:00', '0 0 * * *'],
+  '@midnight': ['Every day at 00:00', '0 0 * * *'],
+  '@weekly': ['Every Sunday at 00:00', '0 0 * * 0'],
+  '@monthly': ['1st of every month at 00:00', '0 0 1 * *'],
+  '@yearly': ['Jan 1 at 00:00 every year', '0 0 1 1 *'],
+  '@annually': ['Jan 1 at 00:00 every year', '0 0 1 1 *'],
+  '@reboot': ['Once at system startup', '@reboot'],
+}
+
+/** Human-readable 5-field cron explainer ("cron 0 9 * * 1-5", "cron *\/5 * * * *", "cron @daily"). */
 export function cronResult(raw: string): Result | null {
+  const macro = /^(?:cron\s+)?(@(?:hourly|daily|midnight|weekly|monthly|yearly|annually|reboot))$/i.exec(raw.trim())
+  if (macro) {
+    const key = macro[1]!.toLowerCase()
+    const entry = cronMacros[key]!
+    return { key: `instant:cron:${key}`, title: `${entry[0]} (${entry[1]})`, subtitle: `Cron macro ${key} · Copy expression`, kind: 'calculator', content: entry[1] }
+  }
   const match = /^cron\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)$/i.exec(raw.trim())
   if (!match) return null
   const [, min, hour, dom, month, dow] = match as unknown as [string, string, string, string, string, string]
@@ -1757,6 +1774,184 @@ export function asciiResult(raw: string): Result | null {
   return null
 }
 
+const mimeTypes: Record<string, string> = {
+  html: 'text/html',
+  htm: 'text/html',
+  css: 'text/css',
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+  ts: 'text/typescript',
+  json: 'application/json',
+  xml: 'application/xml',
+  yaml: 'application/yaml',
+  yml: 'application/yaml',
+  toml: 'application/toml',
+  csv: 'text/csv',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  ico: 'image/x-icon',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+  pdf: 'application/pdf',
+  zip: 'application/zip',
+  gz: 'application/gzip',
+  tar: 'application/x-tar',
+  wasm: 'application/wasm',
+  dmg: 'application/x-apple-diskimage',
+}
+
+/** MIME type lookup by file extension ("mime json", "mime .svg", "mime wasm"). */
+export function mimeResult(raw: string): Result | null {
+  const match = /^mime\s+\.?([a-z0-9]{1,8})$/i.exec(raw.trim())
+  if (!match) return null
+  const ext = match[1]!.toLowerCase()
+  const mime = Object.hasOwn(mimeTypes, ext) ? mimeTypes[ext] : undefined
+  if (!mime) return null
+  return {
+    key: `instant:mime:${ext}`,
+    title: mime,
+    subtitle: `MIME type for .${ext} · Copy Content-Type`,
+    kind: 'calculator',
+    content: mime,
+  }
+}
+
+/** Fluid CSS clamp() generator ("clamp 16 24", "clamp 16 32 375 1440"). */
+export function clampResult(raw: string): Result | null {
+  const match = /^clamp\s+(\d+(?:\.\d+)?)(?:px)?\s+(\d+(?:\.\d+)?)(?:px)?(?:\s+(\d{3,4})(?:px)?\s+(\d{3,4})(?:px)?)?$/i.exec(raw.trim())
+  if (!match) return null
+  const minPx = Number(match[1])
+  const maxPx = Number(match[2])
+  const minVw = match[3] ? Number(match[3]) : 375
+  const maxVw = match[4] ? Number(match[4]) : 1280
+  if (!(minPx > 0) || !(maxPx > minPx) || !(maxVw > minVw)) return null
+  const fmt = (n: number) => Number(n.toFixed(3)).toString()
+  const minRem = minPx / 16
+  const maxRem = maxPx / 16
+  const slope = (maxPx - minPx) / (maxVw - minVw)
+  const interceptRem = (minPx - slope * minVw) / 16
+  const vw = slope * 100
+  const sign = interceptRem >= 0 ? '+' : '-'
+  const preferred = `${fmt(Math.abs(interceptRem))}rem ${sign} ${fmt(vw)}vw`
+  const expr = interceptRem >= 0
+    ? `clamp(${fmt(minRem)}rem, ${preferred}, ${fmt(maxRem)}rem)`
+    : `clamp(${fmt(minRem)}rem, ${fmt(vw)}vw - ${fmt(Math.abs(interceptRem))}rem, ${fmt(maxRem)}rem)`
+  return {
+    key: `instant:clamp:${minPx}:${maxPx}:${minVw}:${maxVw}`,
+    title: expr,
+    subtitle: `Fluid CSS clamp (${minPx}px → ${maxPx}px across ${minVw}–${maxVw}px) · Copy`,
+    kind: 'calculator',
+    content: expr,
+  }
+}
+
+const sizeBytes: Record<string, number> = { b: 1, kb: 1e3, mb: 1e6, gb: 1e9, tb: 1e12, kib: 1024, mib: 1024 ** 2, gib: 1024 ** 3, tib: 1024 ** 4 }
+const speedBytesPerSec: Record<string, number> = { bps: 0.125, kbps: 125, mbps: 125_000, gbps: 125_000_000, 'b/s': 1, 'kb/s': 1e3, 'mb/s': 1e6, 'gb/s': 1e9 }
+
+/** Download / transfer duration estimator ("dl 10 GB at 100 Mbps", "eta 2.5 GB at 50 MB/s"). */
+export function transferTimeResult(raw: string): Result | null {
+  const match = /^(?:dl|download|eta)\s+(\d+(?:\.\d+)?)\s*(tb|gb|mb|kb|tib|gib|mib|kib|b)\s+(?:at|@|on)\s+(\d+(?:\.\d+)?)\s*(gbps|mbps|kbps|bps|gb\/s|mb\/s|kb\/s|b\/s)$/i.exec(raw.trim())
+  if (!match) return null
+  const amount = Number(match[1])
+  const speed = Number(match[3])
+  const bytes = amount * sizeBytes[match[2]!.toLowerCase()]!
+  const rate = speed * speedBytesPerSec[match[4]!.toLowerCase()]!
+  if (!Number.isFinite(bytes) || !Number.isFinite(rate) || rate <= 0 || bytes <= 0) return null
+  const totalSec = Math.round(bytes / rate)
+  const h = Math.floor(totalSec / 3600)
+  const m = Math.floor((totalSec % 3600) / 60)
+  const s = totalSec % 60
+  const formatted = h > 0 ? `${h}h ${m}m ${s}s` : m > 0 ? `${m}m ${s}s` : `${totalSec < 1 ? '< 1' : s}s`
+  const mbps = Number((rate / 1e6).toPrecision(4))
+  return {
+    key: `instant:dl:${bytes}:${rate}`,
+    title: formatted,
+    subtitle: `${match[1]} ${match[2]} at ${match[3]} ${match[4]} (${mbps} MB/s) · Copy duration`,
+    kind: 'calculator',
+    content: formatted,
+  }
+}
+
+/** Fair cryptographic dice roller & coin flip ("roll 2d6", "roll d20", "roll 4d8+3", "coin", "flip"). */
+export function diceResult(raw: string, randomInt = cryptoRandomInt): Result | null {
+  const text = raw.trim()
+  if (/^(?:coin|flip|coin\s*flip)$/i.test(text)) {
+    const face = randomInt(0, 1) === 0 ? 'Heads' : 'Tails'
+    return { key: 'instant:coin', title: face, subtitle: 'Coin flip · Copy result', kind: 'calculator', content: face }
+  }
+  const match = /^roll\s+(\d{0,2})d(\d{1,4})(?:\s*([+-])\s*(\d{1,4}))?$/i.exec(text)
+  if (!match) return null
+  const count = match[1] ? Number(match[1]) : 1
+  const sides = Number(match[2])
+  const mod = match[3] && match[4] ? (match[3] === '-' ? -Number(match[4]) : Number(match[4])) : 0
+  if (count < 1 || count > 20 || sides < 2 || sides > 1000) return null
+  const rolls: number[] = []
+  let sum = mod
+  for (let i = 0; i < count; i++) {
+    const r = randomInt(1, sides)
+    rolls.push(r)
+    sum += r
+  }
+  const detail = count === 1 && mod === 0 ? `${count}d${sides}` : `[${rolls.join(', ')}]${mod ? (mod > 0 ? ` + ${mod}` : ` - ${Math.abs(mod)}`) : ''}`
+  return {
+    key: `instant:dice:${count}d${sides}`,
+    title: `${sum} (${detail})`,
+    subtitle: `Dice roll (${text.slice(5).trim()}) · Copy total`,
+    kind: 'calculator',
+    content: String(sum),
+  }
+}
+
+/** Bounded local regex tester ("regex /\d+/g order 42 item 99"). Rejects nested quantifiers to stay instant. */
+export function regexResult(raw: string): Result | null {
+  const match = /^regex\s+\/([^\n/]{1,80})\/([gimsuy]{0,6})\s+([\s\S]{1,300})$/i.exec(raw.trim())
+  if (!match) return null
+  const source = match[1]!
+  const flags = match[2]!
+  const sample = match[3]!
+  // Reject obvious nested quantifiers like (a+)+ or (.*)* to prevent ReDoS.
+  if (/\([^)]*[+*][^)]*\)[+*{]/.test(source)) return null
+  try {
+    const re = new RegExp(source, flags)
+    if (flags.includes('g')) {
+      const found = Array.from(sample.matchAll(re)).slice(0, 20).map(m => m[0])
+      if (!found.length) return { key: 'instant:regex:none', title: 'No match', subtitle: `/${source}/${flags} · 0 matches`, kind: 'calculator', content: '' }
+      const joined = found.join(', ')
+      return {
+        key: `instant:regex:${found.length}`,
+        title: `${found.length} ${found.length === 1 ? 'match' : 'matches'}: ${joined.length > 64 ? `${joined.slice(0, 63)}…` : joined}`,
+        subtitle: `/${source}/${flags} · Copy matches`,
+        kind: 'calculator',
+        content: joined,
+      }
+    }
+    const found = re.exec(sample)
+    if (!found) return { key: 'instant:regex:none', title: 'No match', subtitle: `/${source}/${flags} · 0 matches`, kind: 'calculator', content: '' }
+    return {
+      key: `instant:regex:1:${found.index}`,
+      title: `Match at index ${found.index}: "${found[0]}"`,
+      subtitle: `/${source}/${flags} · Copy match`,
+      kind: 'calculator',
+      content: found[0],
+    }
+  }
+  catch { return null }
+}
+
 /** Instant answers evaluated locally on every query before web fallback. */
 export function instantResults(query: string, options: InstantOptions = {}): Result[] {
   const bang = bangSearchResult(query)
@@ -1777,6 +1972,16 @@ export function instantResults(query: string, options: InstantOptions = {}): Res
   if (sig) return [sig]
   const asc = asciiResult(query)
   if (asc) return [asc]
+  const mime = mimeResult(query)
+  if (mime) return [mime]
+  const clamp = clampResult(query)
+  if (clamp) return [clamp]
+  const xfer = transferTimeResult(query)
+  if (xfer) return [xfer]
+  const dice = diceResult(query, options.randomInt)
+  if (dice) return [dice]
+  const rx = regexResult(query)
+  if (rx) return [rx]
   const http = httpStatusResult(query)
   if (http) return [http]
   const port = portResult(query)
