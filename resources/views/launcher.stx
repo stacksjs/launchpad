@@ -193,6 +193,7 @@ const loginOffer = state(false)
 const loginBusy = state(false)
 const loginStatus = state('Checking macOS Login Items...')
 const settingsTitle = useRef('settingsTitle')
+const settingsSearch = useRef('settingsSearch')
 const usageEnabled = state(true)
 const usageSummary = state<ActivitySummary | null>(null)
 const usageIssue = state('')
@@ -302,8 +303,20 @@ const githubCommands = derived(() => {
     return record ? { ...item, ...record, key: item.key, id: item.id } : item
   })
 })
-// Built the first time emoji are searched, not while typing anything else.
-const emojiIndex = derived(() => createResultSearch(emojiResults(records())))
+// Built the first time emoji are searched, and only rebuilt when an emoji's own usage record changes.
+const emojiRecords = derived(() => {
+  const all = records()
+  const only: Record<string, any> = {}
+  for (const key in all) if (key.startsWith('emoji:')) only[key] = all[key]
+  return only
+}, {
+  equals: (a, b) => {
+    const keysA = Object.keys(a)
+    const keysB = Object.keys(b)
+    return keysA.length === keysB.length && keysA.every(key => a[key] === b[key])
+  },
+})
+const emojiIndex = derived(() => createResultSearch(emojiResults(emojiRecords())))
 const searchEmoji = (input, scope) => emojiIndex()(input, scope)
 const matchedResults = derived(() => {
   if (category() === 'pantry') return searchPackages()(query())
@@ -1305,6 +1318,16 @@ async function copySecondary() {
   try { await clipboard.writeText(text); await dismissLauncher() }
   catch (reason) { fail(reason) }
 }
+async function copyLargeType() {
+  const text = largeTypeValue()
+  if (!text) return
+  try {
+    await clipboard.writeText(text)
+    hideLargeType()
+    await dismissLauncher()
+  }
+  catch (reason) { fail(reason) }
+}
 async function copyDetail() {
   const item = active()
   if (!item?.content) return
@@ -1592,6 +1615,7 @@ function key(event) {
   if (event.isComposing || event.keyCode === 229) return
   if (detailPage()) {
     if (event.key === 'Escape' || (event.metaKey && event.key.toLowerCase() === 'y')) { event.preventDefault(); hideDetail(); return }
+    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void copyDetail(); return }
     // The page scrolls with the keys that scroll anything else, and Command C still takes the text.
     if (event.metaKey || ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) return
     event.preventDefault()
@@ -1599,6 +1623,7 @@ function key(event) {
   }
   if (largeTypeValue()) {
     if (event.key === 'Escape' || (event.metaKey && event.key.toLowerCase() === 'l')) { event.preventDefault(); hideLargeType(); return }
+    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void copyLargeType(); return }
     // Command C and the rest still work, because the point is that the text can be taken.
     if (event.metaKey) return
     event.preventDefault()
@@ -1606,11 +1631,21 @@ function key(event) {
   }
   // Let the shortcut recorder own every key (including Escape to clear and Command combinations).
   if (recordingShortcut()) return
+  if (settings() && !themeEditor() && event.metaKey && event.key.toLowerCase() === 'f') {
+    event.preventDefault()
+    settingsSearch.current?.focus()
+    return
+  }
   if (event.key === 'Escape') {
     event.preventDefault()
     if (packageDetail()) { closePackage(); return }
     if (editor()) { closeEditor(); return }
-    if (settings()) { if (themeEditor()) cancelTheme(); else closeSettings(); return }
+    if (settings()) {
+      if (themeEditor()) { cancelTheme(); return }
+      if (settingsQuery().trim()) { settingsQuery.set(''); return }
+      closeSettings()
+      return
+    }
     // Without a tab strip, Escape is the way back out of a mode. Only an already-empty All view dismisses.
     if (browsePath()) { stopBrowsing(); return }
     if (category() !== 'all' || query().trim()) { focusSearch(); return }
@@ -1645,6 +1680,10 @@ function key(event) {
     }
   }
   if (event.metaKey && event.key === 'ArrowUp' && category() === 'file' && browsePath()) { event.preventDefault(); leaveFolder(); return }
+  if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && category() === 'file' && browsePath() && !query() && event.target === search.current) {
+    if (event.key === 'Backspace' || event.key === 'ArrowLeft') { event.preventDefault(); leaveFolder(); return }
+    if (event.key === 'ArrowRight' && active()?.kind === 'file' && active()?.directory) { event.preventDefault(); void openFolder(active().content); return }
+  }
   if (event.metaKey && event.key.toLowerCase() === 'l') { event.preventDefault(); showLargeType(); return }
   if (event.metaKey && event.key.toLowerCase() === 'y') { event.preventDefault(); showDetail(); return }
   if (event.metaKey && event.key.toLowerCase() === 'g') { event.preventDefault(); chooseCategory('github'); return }
@@ -1805,12 +1844,12 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <ol :if="block.kind === 'list' && block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position">{{ item }}</li></ol>
       </div>
     </article>
-    <span class="detail-hint">Escape to close</span>
+    <span class="detail-hint">Enter to copy · Escape to close</span>
   </div>
   <div :if="largeTypeValue()" class="large-type" role="dialog" aria-modal="true" aria-label="Large type">
     <div class="large-type-backdrop" @click="hideLargeType()"></div>
     <p class="large-type-text" :style="'font-size:' + largeTypeSize() + 'px'" @click.stop="">{{ largeTypeValue() }}</p>
-    <span class="large-type-hint">Escape to close</span>
+    <span class="large-type-hint">Enter to copy · Escape to close</span>
   </div>
   <div :if="error()" class="error error-banner" role="alert"><span class="error-text">{{ error() }}</span><div class="error-controls"><button :if="errorPermission()" type="button" class="error-action" @click="openPrivacySettings(errorPermission())">{{ errorPermission() === 'automation' ? 'Open Automation settings' : 'Open Accessibility settings' }}</button><button type="button" class="error-dismiss" @click="clearError()" aria-label="Dismiss error">&times;</button></div></div>
     <div :if="category() === 'file' && browsePath()" class="flex gap-2 items-center px-5 browse-bar github-tools">
@@ -1878,8 +1917,8 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       </button>
       </div>
       <div :if="gridMode()" class="result-grid" :style="'grid-template-columns:repeat(' + gridColumnCount() + ',minmax(0,1fr))'">
-        <button :for="(item, index) in gridResults()" :key="item.key" type="button" tabindex="-1" role="option" :id="'result-' + (viewport().start + index)" :aria-posinset="viewport().start + index + 1" :aria-setsize="results().length" :aria-selected="viewport().start + index === selected()" :aria-label="item.subtitle ? item.title + ', ' + item.subtitle : item.title" :title="item.subtitle" :class="viewport().start + index === selected() ? 'tile selected' : 'tile'" @click="selected.set(viewport().start + index); run(item)" @mousemove="selectOnPointerMove($event, viewport().start + index)">
-          <span class="tile-glyph" aria-hidden="true">{{ item.title }}</span>
+        <button :for="(item, index) in gridResults()" :key="item.key" type="button" tabindex="-1" role="option" :id="'result-' + (viewport().start + index)" :aria-posinset="viewport().start + index + 1" :aria-setsize="results().length" :aria-selected="viewport().start + index === selected()" :aria-label="item.subtitle ? item.title + ', ' + item.subtitle : item.title" :title="item.alias || item.title" :class="viewport().start + index === selected() ? 'tile selected' : 'tile'" @click="selected.set(viewport().start + index); run(item)" @mousemove="selectOnPointerMove($event, viewport().start + index)">
+          <span class="tile-glyph" aria-hidden="true">{{ item.content || item.title }}</span>
         </button>
       </div>
       <div aria-hidden="true" :style="'height:' + viewport().bottom + 'px;flex-shrink:0'"></div>
@@ -1905,7 +1944,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
   <div :if="toast()" class="palette-toast" role="status" aria-live="polite">{{ toast() }}</div>
   <footer class="flex gap-2 items-center px-5">
     <span class="wordmark"><img :src="scoutMark" width="16" height="16" alt="">Scout</span><button :if="updateState().phase === 'ready'" type="button" class="text-action" @click="chooseSettings('updates'); openSettings()">Update ready</button>
-    <span class="footer-status">{{ saving() ? 'Saving...' : category() === 'clipboard' ? '↑↓ Review · ⌘↵ Copy here' : category() === 'github' ? githubViewer() ? '@' + githubViewer().login : 'Public search' : status() }}</span>
+    <span class="footer-status">{{ saving() ? 'Saving...' : gridMode() && active() ? active().title : category() === 'clipboard' ? '↑↓ Review · ⌘↵ Copy here' : category() === 'github' ? githubViewer() ? '@' + githubViewer().login : 'Public search' : status() }}</span>
     <div class="footer-actions">
       <button :if="active()?.kind === 'application'" type="button" class="footer-action" @click="editCommand()" aria-label="Edit application search aliases">Aliases <kbd>⌘ E</kbd></button>
       <button :if="active()?.id && ['quicklink', 'snippet'].includes(active()?.kind)" type="button" class="footer-action" @click="editCommand()">Edit <kbd>⌘ E</kbd></button>
@@ -1924,7 +1963,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     <div class="dialog-header" @mousedown="nativeWindow.startDrag()"><h1 ref="settingsTitle" tabindex="-1">Settings</h1><button type="button" class="escape" @mousedown.stop="" @click="closeSettings()" aria-label="Close settings">esc</button></div>
     <div class="settings-layout">
     <aside class="settings-sidebar">
-      <label class="settings-search"><span aria-hidden="true">⌕</span><input type="search" x-model="settingsQuery" placeholder="Search" aria-label="Search settings"></label>
+      <label class="settings-search"><span aria-hidden="true">⌕</span><input ref="settingsSearch" type="search" x-model="settingsQuery" placeholder="Search" aria-label="Search settings"></label>
       <nav class="settings-nav" aria-label="Settings sections">
         <button :for="(section, index) in visibleSettings()" :key="section.id" type="button" :class="settingsSection() === section.id ? 'settings-item active' : 'settings-item'" :aria-pressed="settingsSection() === section.id" @click="chooseSettings(section.id)"><span class="settings-icon" :style="'background:' + section.color" aria-hidden="true"><svg viewBox="0 0 24 24"><path :d="section.icon" /></svg></span>{{ section.title }}</button>
       </nav>
