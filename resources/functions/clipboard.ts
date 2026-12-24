@@ -46,9 +46,9 @@ export function clipboardTitle(content: string): string {
 
 /** Display title for result rows: appends an ellipsis when the copied text was truncated past 100 characters. */
 export function clipboardDisplayTitle(item: Pick<Result, 'title' | 'content' | 'kind'>): string {
-  if (item.kind !== 'clipboard') return item.title
-  const collapsed = item.content.replace(/\s+/g, ' ').trim()
-  return collapsed.length > item.title.length ? `${item.title}…` : item.title
+  if (item.kind !== 'clipboard' || item.title.length < 100) return item.title
+  const sample = item.content.trimStart().slice(0, 450).replace(/\s+/g, ' ').trim()
+  return sample.length > item.title.length ? `${item.title}…` : item.title
 }
 
 function validTime(value: unknown): number {
@@ -68,6 +68,7 @@ export function clipboardResult(row: { id: number, content: string, capturedAt?:
   return { key: `clipboard:${row.id}`, id: row.id, title: clipboardTitle(row.content), subtitle: source ? `Clipboard · ${clipboardSourceName(source)}` : 'Saved clipboard text', kind: 'clipboard', content: row.content, capturedAt, sourceApp: source }
 }
 
+const numericCollator = new Intl.Collator(undefined, { numeric: true })
 const normalizedClipboardText = new WeakMap<Result, string>()
 function searchableClipboardText(item: Result): string {
   let text = normalizedClipboardText.get(item)
@@ -78,15 +79,47 @@ function searchableClipboardText(item: Result): string {
   return text
 }
 
+const clipboardSnapshotCache = new WeakMap<readonly Result[], { sorted: Result[], queries: Map<string, Result[]> }>()
+
 /** History is chronological even when a match is starred or has been copied many times. Search all of the text. */
 export function clipboardResults(items: readonly Result[], query = '', source = 'all'): Result[] {
-  const words = normalizeSearchText(query).trim().split(/\s+/u).filter(Boolean)
-  return items.filter((item) => {
-    if (item.kind !== 'clipboard' || (source !== 'all' && (item.sourceApp || '') !== source)) return false
-    if (!words.length) return true
-    const text = searchableClipboardText(item)
-    return words.every(word => text.includes(word))
-  }).sort((a, b) => validTime(b.capturedAt) - validTime(a.capturedAt) || (b.id ?? 0) - (a.id ?? 0) || b.key.localeCompare(a.key, undefined, { numeric: true }))
+  let entry = clipboardSnapshotCache.get(items)
+  if (!entry) {
+    const sorted = items.filter(item => item.kind === 'clipboard')
+      .sort((a, b) => validTime(b.capturedAt) - validTime(a.capturedAt) || (b.id ?? 0) - (a.id ?? 0) || numericCollator.compare(b.key, a.key))
+    entry = { sorted, queries: new Map() }
+    clipboardSnapshotCache.set(items, entry)
+  }
+  const normalizedQuery = normalizeSearchText(query).trim()
+  if (!normalizedQuery && source === 'all') return entry.sorted
+  const cacheKey = `${source}\0${normalizedQuery}`
+  const cached = entry.queries.get(cacheKey)
+  if (cached) {
+    entry.queries.delete(cacheKey)
+    entry.queries.set(cacheKey, cached)
+    return cached
+  }
+  const words = normalizedQuery ? normalizedQuery.split(/\s+/u) : []
+  const matched: Result[] = []
+  for (let index = 0; index < entry.sorted.length; index++) {
+    const item = entry.sorted[index]!
+    if (source !== 'all' && (item.sourceApp || '') !== source) continue
+    if (words.length) {
+      const text = searchableClipboardText(item)
+      let allFound = true
+      for (let w = 0; w < words.length; w++) {
+        if (!text.includes(words[w]!)) {
+          allFound = false
+          break
+        }
+      }
+      if (!allFound) continue
+    }
+    matched.push(item)
+  }
+  if (entry.queries.size >= 64) entry.queries.delete(entry.queries.keys().next().value!)
+  entry.queries.set(cacheKey, matched)
+  return matched
 }
 
 /** Explicit local dates stay understandable without a timer constantly aging relative labels. */
@@ -101,8 +134,26 @@ export function clipboardTime(timestamp: number | undefined, now = Date.now()): 
 }
 
 export function clipboardSummary(content: string): string {
-  const characters = Array.from(content).length
-  const lines = content.split(/\r\n|\r|\n/u).length
+  let characters = 0
+  let lines = 1
+  for (let index = 0; index < content.length; index++) {
+    const code = content.charCodeAt(index)
+    characters++
+    if (code >= 0xD800 && code <= 0xDBFF && index + 1 < content.length) {
+      const next = content.charCodeAt(index + 1)
+      if (next >= 0xDC00 && next <= 0xDFFF) index++
+    }
+    else if (code === 0x0D) {
+      lines++
+      if (index + 1 < content.length && content.charCodeAt(index + 1) === 0x0A) {
+        characters++
+        index++
+      }
+    }
+    else if (code === 0x0A) {
+      lines++
+    }
+  }
   return `${characters.toLocaleString()} ${characters === 1 ? 'character' : 'characters'} · ${lines.toLocaleString()} ${lines === 1 ? 'line' : 'lines'}`
 }
 
