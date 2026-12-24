@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import {
-  detailFor, detailMinimum, detailOutline, maxDetailBlocks,
-  maxDetailLength, parseDetail, parseInline,
+  detailFor, detailMinimum, detailOutline, detailStats, maxDetailBlocks,
+  maxDetailLength, parseDetail, parseInline, parseTaskItem,
 } from '../resources/functions/detail'
 
 const long = (text: string) => text.padEnd(detailMinimum + 10, ' x')
@@ -89,4 +89,17 @@ test('inline bold and code spans are parsed into structured tokens without HTML'
   ])
   expect(parseInline('Plain text only')).toEqual([{ kind: 'text', text: 'Plain text only' }])
   expect(parseInline('')).toEqual([])
+  expect(parseInline('Use *italics*, ~~old~~, and [Docs](https://stacksjs.org)')).toEqual([
+    { kind: 'text', text: 'Use ' },
+    { kind: 'italic', text: 'italics' },
+    { kind: 'text', text: ', ' },
+    { kind: 'strike', text: 'old' },
+    { kind: 'text', text: ', and ' },
+    { kind: 'link', text: 'Docs', url: 'https://stacksjs.org/' },
+  ])
+  expect(parseInline('[Bad](javascript:alert(1))')).toEqual([{ kind: 'text', text: '[Bad](javascript:alert(1))' }])
+  expect(parseTaskItem('[x] Ship release')).toEqual({ checked: true, text: 'Ship release' })
+  expect(parseTaskItem('[ ] Verify E2E')).toEqual({ checked: false, text: 'Verify E2E' })
+  expect(parseTaskItem('Regular item')).toEqual({ checked: null, text: 'Regular item' })
+  expect(detailStats('one two three')).toBe('13 chars · 3 words')
 })

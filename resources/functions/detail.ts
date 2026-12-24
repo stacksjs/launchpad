@@ -125,22 +125,57 @@ export function parseDetail(text: string): DetailBlock[] {
 export type InlineSpan =
   | { kind: 'text', text: string }
   | { kind: 'bold', text: string }
+  | { kind: 'italic', text: string }
+  | { kind: 'strike', text: string }
   | { kind: 'code', text: string }
+  | { kind: 'link', text: string, url: string }
 
-/** Split inline **bold** and `code` spans without ever generating raw HTML. */
+function safeInlineUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null
+  }
+  catch { return null }
+}
+
+/** Split inline **bold**, *italic*, ~~strike~~, `code`, and safe [label](https://...) spans without ever generating raw HTML. */
 export function parseInline(text: string): InlineSpan[] {
   if (!text) return []
   const spans: InlineSpan[] = []
   let last = 0
-  for (const match of text.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*/g)) {
+  for (const match of text.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|\*([^*\n]+)\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)\n]+)\)/g)) {
     const start = match.index ?? 0
     if (start > last) spans.push({ kind: 'text', text: text.slice(last, start) })
     if (match[1] !== undefined) spans.push({ kind: 'code', text: match[1] })
     else if (match[2] !== undefined) spans.push({ kind: 'bold', text: match[2] })
+    else if (match[3] !== undefined) spans.push({ kind: 'strike', text: match[3] })
+    else if (match[4] !== undefined) spans.push({ kind: 'italic', text: match[4] })
+    else if (match[5] !== undefined && match[6] !== undefined) {
+      const url = safeInlineUrl(match[6])
+      if (url) spans.push({ kind: 'link', text: match[5], url })
+      else spans.push({ kind: 'text', text: match[0] })
+    }
     last = start + match[0].length
   }
   if (last < text.length) spans.push({ kind: 'text', text: text.slice(last) })
   return spans.length ? spans : [{ kind: 'text', text }]
+}
+
+/** Detect Markdown task-list prefixes (`[x] Done`, `[ ] Todo`) for checklist rendering. */
+export function parseTaskItem(item: string): { checked: boolean | null, text: string } {
+  const match = /^\[([ xX])\]\s+([\s\S]+)$/.exec(item)
+  if (!match) return { checked: null, text: item }
+  return { checked: match[1]!.toLowerCase() === 'x', text: match[2]! }
+}
+
+/** Concise document stats shown in the Detail header. */
+export function detailStats(text: string): string {
+  const trimmed = (text ?? '').trim()
+  if (!trimmed) return ''
+  const chars = Array.from(trimmed).length
+  const words = trimmed.split(/\s+/).filter(Boolean).length
+  const mins = Math.max(1, Math.round(words / 220))
+  return `${chars.toLocaleString()} chars · ${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}${words >= 150 ? ` · ~${mins} min read` : ''}`
 }
 
 /** Every heading, so the view can offer them as places to jump to. */
