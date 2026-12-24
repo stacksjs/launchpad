@@ -4,69 +4,68 @@
 
 ## ✨ Features
 
-- **instant**: add color shades, tip/split, weekday, MAC, Morse, and ordinal/sci tools ([e72f9fb](https://github.com/stacksjs/scout/commit/e72f9fb)) _(by Chris Breuer)_
-- **modes**: add searchable GitHub, Pantry, and Extensions settings entries ([349bc7c](https://github.com/stacksjs/scout/commit/349bc7c)) _(by Chris Breuer)_
-- **ui**: make Cmd+D favoriting optimistic and support click-to-copy on Detail inline code spans ([72f55dd](https://github.com/stacksjs/scout/commit/72f55dd)) _(by Chris Breuer)_
-- **instant**: add ULID, byte humanizer, compound interest, readtime, CSS named colors, and developer text tools ([379a37a](https://github.com/stacksjs/scout/commit/379a37a)) _(by Chris Breuer)_
-- **shortcuts,pantry**: reserve new palette hotkeys and prioritize prefix matches in Pantry catalog search ([f681cfa](https://github.com/stacksjs/scout/commit/f681cfa)) _(by Chris Breuer)_
-- **instant**: add cron macros, MIME lookup, CSS clamp, transfer ETA, dice/coin, and bounded regex tester ([e753689](https://github.com/stacksjs/scout/commit/e753689)) _(by Chris Breuer)_
-- **detail**: support Cmd+Y JSON/code Detail inspection for multi-line instant results ([f95c8d8](https://github.com/stacksjs/scout/commit/f95c8d8)) _(by Chris Breuer)_
-- **ui**: add Clipboard smart actions, Settings arrow navigation, and instant command reference ([2175735](https://github.com/stacksjs/scout/commit/2175735)) _(by Chris Breuer)_
-- **instant**: add timezone converter, Tailwind spacing, semver, tokens, color mix, IPv4, signals, and ASCII ([86e68da](https://github.com/stacksjs/scout/commit/86e68da)) _(by Chris Breuer)_
-- **clipboard**: add URL/JSON/color preview helpers and ignore dotfile churn in app watcher ([5e6923c](https://github.com/stacksjs/scout/commit/5e6923c)) _(by Chris Breuer)_
-- **theme**: add Paper, Slate, Emerald, and Amber built-in theme presets ([f8a40be](https://github.com/stacksjs/scout/commit/f8a40be)) _(by Chris Breuer)_
-- **ui**: add rich Detail code copy/tasks/links, Cmd+/ shortcuts, and Option+Up/Down query recall ([a47c84b](https://github.com/stacksjs/scout/commit/a47c84b)) _(by Chris Breuer)_
-- **instant**: add aspect ratios, percent change, query string parser, date-to-epoch, ISO week, hex codecs, and more bangs ([8d4537d](https://github.com/stacksjs/scout/commit/8d4537d)) _(by Chris Breuer)_
-- **search**: add GitHub language & Copy URL, accent-aware file ranking, and Pods/zig-cache filter ([c1bef61](https://github.com/stacksjs/scout/commit/c1bef61)) _(by Chris Breuer)_
-- **detail**: parse inline italic, strike, safe links, task items, and document stats ([fc45255](https://github.com/stacksjs/scout/commit/fc45255)) _(by Chris Breuer)_
-- **search**: split CamelCase initials and expand macOS/developer app aliases ([e30bcf9](https://github.com/stacksjs/scout/commit/e30bcf9)) _(by Chris Breuer)_
-- **ui**: add Tab math chaining, mode placeholders, live snippet preview, caret placeholder insert, and Cmd+Enter save ([b3ec839](https://github.com/stacksjs/scout/commit/b3ec839)) _(by Chris Breuer)_
-- **system**: add Dock auto-hide, Finder folder/volume actions, and distinct untitled window labels ([c13305c](https://github.com/stacksjs/scout/commit/c13305c)) _(by Chris Breuer)_
-- **instant**: add SHA-256/CRC32, passwords/passphrases, ports, Unicode, lorem, relative dates, HTML codecs, and world cities ([240370f](https://github.com/stacksjs/scout/commit/240370f)) _(by Chris Breuer)_
-- **convert**: add compound feet+inches heights, bitrates, frequencies, CSS em/pc, and currency names ([8bb5ecf](https://github.com/stacksjs/scout/commit/8bb5ecf)) _(by Chris Breuer)_
-- **calculator**: add factorials, implicit multiplication, % off, currency math, and extended functions ([3600dff](https://github.com/stacksjs/scout/commit/3600dff)) _(by Chris Breuer)_
-- **modes**: add searchable Scout Settings shortcuts hidden from idle view ([764844c](https://github.com/stacksjs/scout/commit/764844c)) _(by Chris Breuer)_
-- **instant**: add HTTP status, chmod, CIDR, hex-alpha, roman, and duration utilities ([3fe377b](https://github.com/stacksjs/scout/commit/3fe377b)) _(by Chris Breuer)_
-- **ui**: add detail inline/outline, snippet chips, quicklink preview, shortcuts cheatsheet, and Cmd+S ([6c3a52d](https://github.com/stacksjs/scout/commit/6c3a52d)) _(by Chris Breuer)_
-- **core**: add inline markdown parser, richer snippet placeholders, and Cmd+Shift+Delete reservation ([dd350e9](https://github.com/stacksjs/scout/commit/dd350e9)) _(by Chris Breuer)_
-- **instant**: add !bang searches, Perplexity engine, WCAG contrast, JWT, JSON, cron, and case transforms ([d91c065](https://github.com/stacksjs/scout/commit/d91c065)) _(by Chris Breuer)_
-- **sources**: add Dia/Chrome Canary bookmarks and star counts with safe GitHub URL parsing ([faaf1dd](https://github.com/stacksjs/scout/commit/faaf1dd)) _(by Chris Breuer)_
-- **instant**: add offline world clock, date math, random ints, codecs, and text transforms ([0d14585](https://github.com/stacksjs/scout/commit/0d14585)) _(by Chris Breuer)_
-- **ui**: add Cmd+1-9 shortcuts, Tab actions, Cmd+C toast, color swatches, and preset cards ([6f2d6f7](https://github.com/stacksjs/scout/commit/6f2d6f7)) _(by Chris Breuer)_
-- **commands**: expand modern app aliases and Finder/Dock system commands ([d31f55e](https://github.com/stacksjs/scout/commit/d31f55e)) _(by Chris Breuer)_
-- **search**: add instant color, base, timestamp, UUID, URL, and path utilities ([cedf0d4](https://github.com/stacksjs/scout/commit/cedf0d4)) _(by Chris Breuer)_
-- **calc**: add natural percentages, math functions, constants, and expanded units ([194c583](https://github.com/stacksjs/scout/commit/194c583)) _(by Chris Breuer)_
-- **ui**: default modern monochrome theme, presets, timeout resilience, and launcher polish ([14e20ed](https://github.com/stacksjs/scout/commit/14e20ed)) _(by Chris Breuer)_
+- **instant**: add color shades, tip/split, weekday, MAC, Morse, and ordinal/sci tools ([e72f9fb](https://github.com/stacksjs/scout/commit/e72f9fb)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **modes**: add searchable GitHub, Pantry, and Extensions settings entries ([349bc7c](https://github.com/stacksjs/scout/commit/349bc7c)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **ui**: make Cmd+D favoriting optimistic and support click-to-copy on Detail inline code spans ([72f55dd](https://github.com/stacksjs/scout/commit/72f55dd)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **instant**: add ULID, byte humanizer, compound interest, readtime, CSS named colors, and developer text tools ([379a37a](https://github.com/stacksjs/scout/commit/379a37a)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **shortcuts,pantry**: reserve new palette hotkeys and prioritize prefix matches in Pantry catalog search ([f681cfa](https://github.com/stacksjs/scout/commit/f681cfa)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **instant**: add cron macros, MIME lookup, CSS clamp, transfer ETA, dice/coin, and bounded regex tester ([e753689](https://github.com/stacksjs/scout/commit/e753689)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **detail**: support Cmd+Y JSON/code Detail inspection for multi-line instant results ([f95c8d8](https://github.com/stacksjs/scout/commit/f95c8d8)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **ui**: add Clipboard smart actions, Settings arrow navigation, and instant command reference ([2175735](https://github.com/stacksjs/scout/commit/2175735)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **instant**: add timezone converter, Tailwind spacing, semver, tokens, color mix, IPv4, signals, and ASCII ([86e68da](https://github.com/stacksjs/scout/commit/86e68da)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **clipboard**: add URL/JSON/color preview helpers and ignore dotfile churn in app watcher ([5e6923c](https://github.com/stacksjs/scout/commit/5e6923c)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **theme**: add Paper, Slate, Emerald, and Amber built-in theme presets ([f8a40be](https://github.com/stacksjs/scout/commit/f8a40be)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **ui**: add rich Detail code copy/tasks/links, Cmd+/ shortcuts, and Option+Up/Down query recall ([a47c84b](https://github.com/stacksjs/scout/commit/a47c84b)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **instant**: add aspect ratios, percent change, query string parser, date-to-epoch, ISO week, hex codecs, and more bangs ([8d4537d](https://github.com/stacksjs/scout/commit/8d4537d)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **search**: add GitHub language & Copy URL, accent-aware file ranking, and Pods/zig-cache filter ([c1bef61](https://github.com/stacksjs/scout/commit/c1bef61)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **detail**: parse inline italic, strike, safe links, task items, and document stats ([fc45255](https://github.com/stacksjs/scout/commit/fc45255)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **search**: split CamelCase initials and expand macOS/developer app aliases ([e30bcf9](https://github.com/stacksjs/scout/commit/e30bcf9)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **ui**: add Tab math chaining, mode placeholders, live snippet preview, caret placeholder insert, and Cmd+Enter save ([b3ec839](https://github.com/stacksjs/scout/commit/b3ec839)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **system**: add Dock auto-hide, Finder folder/volume actions, and distinct untitled window labels ([c13305c](https://github.com/stacksjs/scout/commit/c13305c)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **instant**: add SHA-256/CRC32, passwords/passphrases, ports, Unicode, lorem, relative dates, HTML codecs, and world cities ([240370f](https://github.com/stacksjs/scout/commit/240370f)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **convert**: add compound feet+inches heights, bitrates, frequencies, CSS em/pc, and currency names ([8bb5ecf](https://github.com/stacksjs/scout/commit/8bb5ecf)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **calculator**: add factorials, implicit multiplication, % off, currency math, and extended functions ([3600dff](https://github.com/stacksjs/scout/commit/3600dff)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **modes**: add searchable Scout Settings shortcuts hidden from idle view ([764844c](https://github.com/stacksjs/scout/commit/764844c)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **instant**: add HTTP status, chmod, CIDR, hex-alpha, roman, and duration utilities ([3fe377b](https://github.com/stacksjs/scout/commit/3fe377b)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **ui**: add detail inline/outline, snippet chips, quicklink preview, shortcuts cheatsheet, and Cmd+S ([6c3a52d](https://github.com/stacksjs/scout/commit/6c3a52d)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **core**: add inline markdown parser, richer snippet placeholders, and Cmd+Shift+Delete reservation ([dd350e9](https://github.com/stacksjs/scout/commit/dd350e9)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **instant**: add !bang searches, Perplexity engine, WCAG contrast, JWT, JSON, cron, and case transforms ([d91c065](https://github.com/stacksjs/scout/commit/d91c065)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **sources**: add Dia/Chrome Canary bookmarks and star counts with safe GitHub URL parsing ([faaf1dd](https://github.com/stacksjs/scout/commit/faaf1dd)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **instant**: add offline world clock, date math, random ints, codecs, and text transforms ([0d14585](https://github.com/stacksjs/scout/commit/0d14585)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **ui**: add Cmd+1-9 shortcuts, Tab actions, Cmd+C toast, color swatches, and preset cards ([6f2d6f7](https://github.com/stacksjs/scout/commit/6f2d6f7)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **commands**: expand modern app aliases and Finder/Dock system commands ([d31f55e](https://github.com/stacksjs/scout/commit/d31f55e)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **search**: add instant color, base, timestamp, UUID, URL, and path utilities ([cedf0d4](https://github.com/stacksjs/scout/commit/cedf0d4)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **calc**: add natural percentages, math functions, constants, and expanded units ([194c583](https://github.com/stacksjs/scout/commit/194c583)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **ui**: default modern monochrome theme, presets, timeout resilience, and launcher polish ([14e20ed](https://github.com/stacksjs/scout/commit/14e20ed)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
 
 ## 🐛 Bug Fixes
 
-- **ui**: close root html tag in launcher view ([c673923](https://github.com/stacksjs/scout/commit/c673923)) _(by Chris Breuer)_
-- **ui**: polish toast offset, preview heading, folder reveal, emoji shortcodes, and copy-only snippet ([ea434bd](https://github.com/stacksjs/scout/commit/ea434bd)) _(by Chris Breuer)_
-- **ui**: wrap Settings sidebar search focus ring around whole input container ([cbce45d](https://github.com/stacksjs/scout/commit/cbce45d)) _(by Chris Breuer)_
-- **ui**: fix Cmd+1-9 keycap layout, active settings pill, row shortcuts, and Option+Return ([21358e4](https://github.com/stacksjs/scout/commit/21358e4)) _(by Chris Breuer)_
-- **ui**: render pure emoji glyphs in grid, add folder/detail/settings keys, and scope emoji index ([dc4228a](https://github.com/stacksjs/scout/commit/dc4228a)) _(by Chris Breuer)_
-- **search**: cap inline clipboard results and prioritize apps in All search ([4e07f28](https://github.com/stacksjs/scout/commit/4e07f28)) _(by Chris Breuer)_
-- **clipboard**: deduplicate history, add ellipsis, and refine unknown source subtitles ([256541d](https://github.com/stacksjs/scout/commit/256541d)) _(by Chris Breuer)_
+- **ui**: close root html tag in launcher view ([c673923](https://github.com/stacksjs/scout/commit/c673923)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **ui**: polish toast offset, preview heading, folder reveal, emoji shortcodes, and copy-only snippet ([ea434bd](https://github.com/stacksjs/scout/commit/ea434bd)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **ui**: wrap Settings sidebar search focus ring around whole input container ([cbce45d](https://github.com/stacksjs/scout/commit/cbce45d)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **ui**: fix Cmd+1-9 keycap layout, active settings pill, row shortcuts, and Option+Return ([21358e4](https://github.com/stacksjs/scout/commit/21358e4)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **ui**: render pure emoji glyphs in grid, add folder/detail/settings keys, and scope emoji index ([dc4228a](https://github.com/stacksjs/scout/commit/dc4228a)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **search**: cap inline clipboard results and prioritize apps in All search ([4e07f28](https://github.com/stacksjs/scout/commit/4e07f28)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **clipboard**: deduplicate history, add ellipsis, and refine unknown source subtitles ([256541d](https://github.com/stacksjs/scout/commit/256541d)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
 
 ## ⚡ Performance Improvements
 
-- **startup**: parallelize tray setup, preferences, reload, bookmarks, and throttle focus update checks ([686eaca](https://github.com/stacksjs/scout/commit/686eaca)) _(by Chris Breuer)_
-- **settings**: keep panes mounted with x-show, stop idle update polling, cache login status, and apply themes optimistically ([8da2735](https://github.com/stacksjs/scout/commit/8da2735)) _(by Chris Breuer)_
-- **backend**: warm up updates on launch, skip non-usage checkpoints, narrow usage selects, and cache Pantry catalog JSON ([b53366c](https://github.com/stacksjs/scout/commit/b53366c)) _(by Chris Breuer)_
-- **desktop**: enable SQLite WAL pragmas, batch pruning, cached app JSON, and leaner reactivity ([a9afba3](https://github.com/stacksjs/scout/commit/a9afba3)) _(by Chris Breuer)_
-- **clipboard**: memoize sorted snapshots, O(1) display titles, and zero-alloc summaries ([e7d1efd](https://github.com/stacksjs/scout/commit/e7d1efd)) _(by Chris Breuer)_
-- **pantry**: avoid bundling 912KB static catalog into client WebView HTML ([5476348](https://github.com/stacksjs/scout/commit/5476348)) _(by Chris Breuer)_
-- **search**: fast-path ASCII normalization, collators, category buckets, and deferred fuzzy matching ([b9b1af7](https://github.com/stacksjs/scout/commit/b9b1af7)) _(by Chris Breuer)_
+- **startup**: parallelize tray setup, preferences, reload, bookmarks, and throttle focus update checks ([686eaca](https://github.com/stacksjs/scout/commit/686eaca)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **settings**: keep panes mounted with x-show, stop idle update polling, cache login status, and apply themes optimistically ([8da2735](https://github.com/stacksjs/scout/commit/8da2735)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **backend**: warm up updates on launch, skip non-usage checkpoints, narrow usage selects, and cache Pantry catalog JSON ([b53366c](https://github.com/stacksjs/scout/commit/b53366c)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **desktop**: enable SQLite WAL pragmas, batch pruning, cached app JSON, and leaner reactivity ([a9afba3](https://github.com/stacksjs/scout/commit/a9afba3)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **clipboard**: memoize sorted snapshots, O(1) display titles, and zero-alloc summaries ([e7d1efd](https://github.com/stacksjs/scout/commit/e7d1efd)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **pantry**: avoid bundling 912KB static catalog into client WebView HTML ([5476348](https://github.com/stacksjs/scout/commit/5476348)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **search**: fast-path ASCII normalization, collators, category buckets, and deferred fuzzy matching ([b9b1af7](https://github.com/stacksjs/scout/commit/b9b1af7)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
 
 ## 🔧 Chores
 
-- release v1.3.0 ([0316ec1](https://github.com/stacksjs/scout/commit/0316ec1)) _(by Chris Breuer)_
-- **deps**: upgrade Stacks 0.76.2, Pantry 0.11.238, bumpx 0.2.37, and scout repo URL ([96964a0](https://github.com/stacksjs/scout/commit/96964a0)) _(by Chris Breuer)_
-- **release**: configure logsmith GitHub author links ([98a5895](https://github.com/stacksjs/scout/commit/98a5895)) _(by Chris Breuer)_
+- **deps**: upgrade Stacks 0.76.2, Pantry 0.11.238, bumpx 0.2.37, and scout repo URL ([96964a0](https://github.com/stacksjs/scout/commit/96964a0)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- **release**: configure logsmith GitHub author links ([98a5895](https://github.com/stacksjs/scout/commit/98a5895)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris Breuer_
+- _[Chris Breuer](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/launchpad/compare/v1.2.1...v1.2.2)
 
