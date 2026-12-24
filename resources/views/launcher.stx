@@ -24,7 +24,7 @@ import { selectionActions } from '../functions/selection'
 import type { Selection } from '../functions/selection'
 import { initializeLogin, setLoginEnabled, shouldOfferLogin } from '../functions/startup'
 import { createClipboardQueue } from '../functions/clipboard-queue'
-import { clipboardDecision, clipboardResult, clipboardResults, clipboardSelection, clipboardSummary, clipboardTime, clipboardWithSources, clipboardSources, clipboardSourceName, clipboardSnippetTitle } from '../functions/clipboard'
+import { clipboardDecision, clipboardDisplayTitle, clipboardListSubtitle, clipboardPollBackoffMs, clipboardResult, clipboardResults, clipboardSelection, clipboardSummary, clipboardTime, clipboardWithSources, clipboardSources, clipboardSourceName, clipboardSnippetTitle, friendlyErrorMessage, isTransientBridgeError, maxClipboardPollFailures } from '../functions/clipboard'
 import { pairingDigits, plural } from '../functions/format'
 import { actionLabelFor, composeResults, fileResults, fileTabMinimum, inlineFileMinimum, isRankable, nextCategory, secondaryActions } from '../functions/launcher-results'
 import { emojiResults } from '../functions/emoji'
@@ -32,7 +32,7 @@ import { defaultSearchSettings, readSearchSettings, webEngines } from '../functi
 import { systemCommand, systemCommandResults } from '../functions/system-commands'
 import { extensionResults, parseExtension, sampleManifest } from '../functions/extensions'
 import { createLatest } from '../functions/sources'
-import { builtInTheme, parseThemeDocument, readStoredTheme, readThemeFont, serializeTheme, themeFontVariables, themeTokens, themeVariables } from '../functions/theme'
+import { builtInTheme, builtInThemes, parseThemeDocument, readStoredTheme, readThemeFont, resolveThemeSelection, serializeTheme, themeFontVariables, themeTokens, themeVariables } from '../functions/theme'
 import { formatShortcut, launcherShortcut, normalizeShortcut, shortcutError, shortcutFromEvent } from '../functions/shortcuts'
 import { largeTypeFontSize, largeTypeText, minLargeTypeSize } from '../functions/large-type'
 import { detailFor } from '../functions/detail'
@@ -223,6 +223,7 @@ const themeIssues = state([])
 const themeTokenList = [...themeTokens]
 const tokenLabel = token => token.replace(/-/g, ' ').replace(/^./, letter => letter.toUpperCase())
 const currentThemeId = () => preferences().theme?.value || ''
+const customThemeSelected = derived(() => savedThemes().some(row => String(row.id) === currentThemeId()))
 const colorMode = useColorMode({ initialMode: 'system', storageKey: 'launchpad.appearance' })
 const historyEnabled = state(false)
 const historyDays = state(7)
@@ -244,6 +245,8 @@ const tokenInput = state('')
 let historyCursor = -1
 let historyBusy = false
 let historyReadRevision = 0
+let historyPollFailures = 0
+let historyPollNextAt = 0
 let githubEpoch = 0
 let githubRequest: AbortController | null = null
 const search = useRef('search')
@@ -541,6 +544,10 @@ function focusSearch() {
   batch(() => { query.set(''); category.set('all'); browsePath.set(''); fileItems.set([]); selected.set(0) })
   void nextTick(() => search.current?.focus())
 }
+function clearQuery() {
+  batch(() => { query.set(''); selected.set(0) })
+  void nextTick(() => search.current?.focus())
+}
 function chooseCategory(value) {
   browseEpoch++
   batch(() => {
@@ -553,7 +560,7 @@ function chooseCategory(value) {
   void nextTick(() => search.current?.focus())
 }
 function clearError() { batch(() => { error.set(''); errorPermission.set('') }) }
-function fail(reason) { batch(() => { error.set(reason.message || String(reason)); errorPermission.set(reason.permission || '') }) }
+function fail(reason) { batch(() => { error.set(friendlyErrorMessage(reason)); errorPermission.set(reason?.permission || '') }) }
 function openSettings(checkUpdates = false) {
   batch(() => {
     editor.set(false)
@@ -646,7 +653,7 @@ async function changeLogin(enabled) {
   finally { loginBusy.set(false) }
 }
 function closeEditor() { clipboardSnippet.set(false); editor.set(false); aliasApplication.set(null); void nextTick(() => search.current?.focus()) }
-function activate() { settings.set(false); editor.set(false); packageDetail.set(null); focusSearch(); paletteVisibility(true); void refreshApplications().catch(fail) }
+function activate() { settings.set(false); editor.set(false); packageDetail.set(null); clearError(); historyPollNextAt = 0; focusSearch(); paletteVisibility(true); void refreshApplications().catch(fail) }
 function paletteVisibility(visible, force = false) {
   behavior.paletteVisible = visible
   if (!force && paletteVisible() === visible) return
@@ -791,7 +798,7 @@ systemAppearance?.addEventListener('change', reapplyTheme)
 onDestroy(() => systemAppearance?.removeEventListener('change', reapplyTheme))
 /** Editing shows its work: the draft is applied as it changes, so the palette behind Settings is the preview. */
 function startTheme(row) {
-  const base = row ? readStoredTheme(row) : { ...builtInTheme, name: 'My theme' }
+  const base = row ? readStoredTheme(row) : { ...activeTheme(), name: 'My theme' }
   batch(() => { themeDraftId.set(row ? String(row.id) : ''); themeDraft.set(base); activeTheme.set(base); themeEditor.set(true) })
 }
 function reviseTheme(next) { batch(() => { themeDraft.set(next); activeTheme.set(next) }) }
@@ -804,14 +811,12 @@ function draftFont(part, value) {
   reviseTheme({ ...draft, font: readThemeFont({ ...draft.font, [part]: value }) })
 }
 function cancelTheme() {
-  const row = savedThemes().find(item => String(item.id) === currentThemeId())
-  batch(() => { themeEditor.set(false); activeTheme.set(row ? readStoredTheme(row) : builtInTheme) })
+  batch(() => { themeEditor.set(false); activeTheme.set(resolveThemeSelection(currentThemeId(), savedThemes())) })
 }
 async function chooseTheme(id) {
   try {
     await preference('theme', id)
-    const row = savedThemes().find(item => String(item.id) === id)
-    activeTheme.set(row ? readStoredTheme(row) : builtInTheme)
+    activeTheme.set(resolveThemeSelection(id, savedThemes()))
   }
   catch (reason) { fail(reason) }
 }
@@ -859,6 +864,8 @@ async function historyPreference(enabled, days = historyDays()) {
   if (historyPreferenceBusy() || historyClearing()) return
   historyPreferenceBusy.set(true)
   clearError()
+  historyPollFailures = 0
+  historyPollNextAt = 0
   historyQueue.invalidate()
   // Stop immediately, before a slow preference write or clipboard read can complete.
   historyEnabled.set(false)
@@ -885,13 +892,15 @@ async function historyPreference(enabled, days = historyDays()) {
   finally { historyPreferenceBusy.set(false) }
 }
 async function pollClipboard() {
-  if (historyBusy || !historyEnabled() || historyClearing()) return
+  if (historyBusy || !historyEnabled() || historyClearing() || Date.now() < historyPollNextAt) return
   historyBusy = true
   const token = historyQueue.token()
   const cursor = historyCursor
   try {
     const snapshot = await clipboard.historySnapshot(cursor)
     if (!historyQueue.current(token) || !historyEnabled()) return
+    historyPollFailures = 0
+    historyPollNextAt = 0
     const decision = clipboardDecision(snapshot.text)
     // The first read establishes the starting point, rather than backfilling the current pasteboard.
     if (cursor !== -1 && !snapshot.blocked && decision === 'save') await saveHistoryText(snapshot.text, snapshot.sourceBundleId, token)
@@ -901,7 +910,15 @@ async function pollClipboard() {
   }
   catch (reason) {
     if (!historyQueue.current(token)) return
-    historyQueue.invalidate(); historyEnabled.set(false); historyStatus.set('History stopped'); fail(reason)
+    if (isTransientBridgeError(reason) && historyPollFailures + 1 < maxClipboardPollFailures) {
+      historyPollFailures++
+      historyPollNextAt = Date.now() + clipboardPollBackoffMs(historyPollFailures)
+      historyStatus.set('Waiting for macOS clipboard…')
+      return
+    }
+    historyPollFailures = 0
+    historyPollNextAt = 0
+    historyQueue.invalidate(); historyEnabled.set(false); historyStatus.set('History paused · Clipboard unavailable'); fail(reason)
   }
   finally { historyBusy = false }
 }
@@ -924,8 +941,7 @@ async function loadPreferences() {
   colorMode.set(theme)
   await nativeWindow.setAppearance(theme)
   savedThemes.set(await all('themes').catch(() => []))
-  const chosen = savedThemes().find(row => String(row.id) === (values.theme?.value || ''))
-  activeTheme.set(chosen ? readStoredTheme(chosen) : builtInTheme)
+  activeTheme.set(resolveThemeSelection(values.theme?.value || '', savedThemes()))
   if (values.githubScope) githubScope.set(values.githubScope.value)
   if (values.search) { searchSettings.set(readSearchSettings(values.search.value)); behavior.paste = searchSettings().paste }
   if (values.history) {
@@ -1245,7 +1261,17 @@ async function revealActive() {
 async function copySecondary() {
   const text = secondary().copy
   if (!text) return
-  try { await clipboard.writeText(text); status.set('Copied'); await dismissLauncher() }
+  try { await clipboard.writeText(text); await dismissLauncher() }
+  catch (reason) { fail(reason) }
+}
+async function copyDetail() {
+  const item = active()
+  if (!item?.content) return
+  try {
+    await clipboard.writeText(item.content)
+    hideDetail()
+    await dismissLauncher()
+  }
   catch (reason) { fail(reason) }
 }
 function cycleCategory(step) { chooseCategory(nextCategory(category(), step)) }
@@ -1545,6 +1571,7 @@ function key(event) {
     // Without a tab strip, Escape is the way back out of a mode. Only an already-empty All view dismisses.
     if (browsePath()) { stopBrowsing(); return }
     if (category() !== 'all' || query().trim()) { focusSearch(); return }
+    if (error()) { clearError(); return }
     void dismissLauncher()
     return
   }
@@ -1563,6 +1590,7 @@ function key(event) {
   if (event.metaKey && event.shiftKey && event.key.toLowerCase() === 'c') { event.preventDefault(); void copySecondary(); return }
   if (event.metaKey && event.key.toLowerCase() === 'd') { event.preventDefault(); void favorite(); return }
   if (event.metaKey && event.key.toLowerCase() === 'e') { event.preventDefault(); editCommand(); return }
+  if (event.metaKey && event.shiftKey && event.key === 'Backspace') { event.preventDefault(); void remove(); return }
   if (event.metaKey && event.key === 'Backspace') { event.preventDefault(); query.set(''); selected.set(0); void nextTick(() => search.current?.focus()); return }
   const move = gridMode()
     ? gridTarget(event, selected(), results().length, gridColumnCount())
@@ -1680,6 +1708,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
   <header class="palette-header" @mousedown="nativeWindow.startDrag()">
     <span class="search-symbol" aria-hidden="true"><span class="i-f7-search search-icon"></span></span>
     <input ref="search" x-model="query" type="search" :placeholder="category() === 'clipboard' ? 'Search clipboard text or source app…' : 'Search apps, files, and commands…'" autocomplete="off" spellcheck="false" role="combobox" :aria-label="category() === 'clipboard' ? 'Search clipboard history' : 'Search applications and commands'" aria-autocomplete="list" aria-controls="result-list" :aria-expanded="results().length > 0" :aria-activedescendant="active() ? 'result-' + selected() : null" @mousedown.stop="">
+    <button :if="query().length > 0" type="button" class="search-clear" tabindex="-1" @mousedown.stop="" @click="clearQuery()" title="Clear search (Command Backspace)" aria-label="Clear search">&times;</button>
     <nav class="palette-actions" aria-label="Palette actions" @mousedown.stop="">
       <button :if="currentMode()" type="button" class="mode-badge" @click="chooseCategory('all')" :title="currentMode().title" :aria-label="'Leave ' + currentMode().title + ' (Escape)'"><span class="mode-title">{{ currentMode().title }}</span><span aria-hidden="true">&times;</span></button>
       <button type="button" class="new" @click="newCommand()" title="New command (Command N)" aria-label="New command"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
@@ -1690,8 +1719,13 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
   <div :if="detailPage()" class="detail" role="dialog" aria-modal="true" aria-label="Result detail">
     <div class="detail-backdrop" @click="hideDetail()"></div>
     <article class="detail-page" ref="detailPane" tabindex="-1" @click.stop="">
-      <h1 class="detail-title">{{ detailPage().title }}</h1>
-      <p class="detail-subtitle">{{ detailPage().subtitle }}</p>
+      <div class="detail-header">
+        <div>
+          <h1 class="detail-title">{{ detailPage().title }}</h1>
+          <p class="detail-subtitle">{{ detailPage().subtitle }}</p>
+        </div>
+        <button type="button" class="detail-copy secondary-button" @click="copyDetail()">Copy text</button>
+      </div>
       <div :for="(block, index) in detailPage().blocks" :key="index">
         <h2 :if="block.kind === 'heading'" :class="'detail-heading detail-h' + block.level">{{ block.text }}</h2>
         <p :if="block.kind === 'paragraph'" class="detail-paragraph">{{ block.text }}</p>
@@ -1710,7 +1744,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     <p class="large-type-text" :style="'font-size:' + largeTypeSize() + 'px'" @click.stop="">{{ largeTypeValue() }}</p>
     <span class="large-type-hint">Escape to close</span>
   </div>
-  <div :if="error()" class="error error-banner" role="alert"><span>{{ error() }}</span><button :if="errorPermission()" type="button" class="error-action" @click="openPrivacySettings(errorPermission())">{{ errorPermission() === 'automation' ? 'Open Automation settings' : 'Open Accessibility settings' }}</button></div>
+  <div :if="error()" class="error error-banner" role="alert"><span class="error-text">{{ error() }}</span><div class="error-controls"><button :if="errorPermission()" type="button" class="error-action" @click="openPrivacySettings(errorPermission())">{{ errorPermission() === 'automation' ? 'Open Automation settings' : 'Open Accessibility settings' }}</button><button type="button" class="error-dismiss" @click="clearError()" aria-label="Dismiss error">&times;</button></div></div>
     <div :if="category() === 'file' && browsePath()" class="flex gap-2 items-center px-5 browse-bar github-tools">
     <button type="button" class="text-action" @click="leaveFolder()" aria-label="Enclosing folder">↑ Up</button>
       <span class="browse-path help">{{ breadcrumb(browsePath(), homePath()) }}</span>
@@ -1767,7 +1801,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
           <span :if="item.kind === 'password'" class="i-f7-lock"></span>
           <span :if="item.kind === 'mode'" class="i-f7-square-stack-3d-up"></span>
         </span>
-        <span class="result-copy"><span class="result-title" :title="item.title">{{ item.title }}</span><span class="result-subtitle" :title="item.subtitle">{{ category() === 'clipboard' ? clipboardTime(item.capturedAt) + ' · ' + (item.sourceAppName || clipboardSourceName(item.sourceApp || '')) : item.subtitle }}</span></span>
+        <span class="result-copy"><span class="result-title" :title="item.title">{{ clipboardDisplayTitle(item) }}</span><span class="result-subtitle" :title="item.subtitle">{{ category() === 'clipboard' ? clipboardListSubtitle(item) : item.subtitle }}</span></span>
         <span :if="item.kind === 'pantry'" class="package-badge">{{ item.installedVersion ? 'Installed' : item.package?.kind }}</span>
         <span :if="item.favorite" class="star" aria-label="Favorite">★</span>
         <span :if="viewport().start + index === selected()" class="return-key" aria-hidden="true">↵</span>
@@ -1798,17 +1832,20 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
   <p :if="category() === 'github'" class="px-5 github-status" role="status">{{ githubLoading() ? 'Searching GitHub...' : githubStatus() }}</p>
   <p :if="category() === 'pantry'" class="px-5 github-status" role="status">{{ pantryStatus() }}</p>
 
-  <footer class="flex gap-3 items-center px-5">
+  <footer class="flex gap-2 items-center px-5">
     <span class="wordmark"><img :src="scoutMark" width="16" height="16" alt="">Scout</span><button :if="updateState().phase === 'ready'" type="button" class="text-action" @click="chooseSettings('updates'); openSettings()">Update ready</button>
     <span class="footer-status">{{ saving() ? 'Saving...' : category() === 'clipboard' ? '↑↓ Review · ⌘↵ Copy here' : category() === 'github' ? githubViewer() ? '@' + githubViewer().login : 'Public search' : status() }}</span>
-    <button :if="active()?.kind === 'application'" type="button" class="footer-action" @click="editCommand()" aria-label="Edit application search aliases">Aliases <kbd>⌘ E</kbd></button>
-    <button :if="active()?.id && ['quicklink', 'snippet'].includes(active()?.kind)" type="button" class="footer-action" @click="editCommand()">Edit <kbd>⌘ E</kbd></button>
-    <button :if="active()?.id && ['quicklink', 'snippet', 'clipboard'].includes(active()?.kind)" type="button" class="footer-action" @click="remove()" aria-label="Delete selected saved item">Delete</button>
-    <button :if="hasDetail()" type="button" class="footer-action" @click="showDetail()" aria-label="Show the full text">Full text <kbd>⌘ Y</kbd></button>
-    <button :if="secondary().reveal" type="button" class="footer-action" @click="revealActive()" aria-label="Reveal in Finder">Reveal <kbd>⌘ ↵</kbd></button>
-    <button :if="secondary().copy" type="button" class="footer-action" @click="copySecondary()" :aria-label="active()?.kind === 'file' ? 'Copy path' : active()?.kind === 'bookmark' ? 'Copy URL' : 'Copy contact detail'">{{ active()?.kind === 'file' ? 'Copy path' : active()?.kind === 'bookmark' ? 'Copy URL' : 'Copy' }} <kbd>⇧⌘ C</kbd></button>
-    <button type="button" class="ml-auto footer-action" @click="favorite()" :disabled="!active() || !isRankable(active().kind)" title="Favorite (Command D)" :aria-label="active()?.favorite ? 'Remove from favorites' : 'Add to favorites'" :aria-pressed="Boolean(active()?.favorite)">☆ <kbd>⌘ D</kbd></button>
-    <button type="button" class="footer-action primary" @click="run()" :disabled="!active() || saving()">{{ actionLabel() }} <kbd>↵</kbd></button>
+    <div class="footer-actions">
+      <button :if="active()?.kind === 'application'" type="button" class="footer-action" @click="editCommand()" aria-label="Edit application search aliases">Aliases <kbd>⌘ E</kbd></button>
+      <button :if="active()?.id && ['quicklink', 'snippet'].includes(active()?.kind)" type="button" class="footer-action" @click="editCommand()">Edit <kbd>⌘ E</kbd></button>
+      <button :if="active()?.id && ['quicklink', 'snippet', 'clipboard'].includes(active()?.kind)" type="button" class="danger footer-action" @click="remove()" title="Delete selected item (Shift Command Backspace)" aria-label="Delete selected saved item">Delete <kbd>⇧⌘ ⌫</kbd></button>
+      <button :if="hasDetail()" type="button" class="footer-action" @click="showDetail()" aria-label="Show the full text">Full text <kbd>⌘ Y</kbd></button>
+      <button :if="secondary().reveal" type="button" class="footer-action" @click="revealActive()" aria-label="Reveal in Finder">Reveal <kbd>⌘ ↵</kbd></button>
+      <button :if="secondary().copy" type="button" class="footer-action" @click="copySecondary()" :aria-label="active()?.kind === 'file' ? 'Copy path' : active()?.kind === 'bookmark' ? 'Copy URL' : 'Copy contact detail'">{{ active()?.kind === 'file' ? 'Copy path' : active()?.kind === 'bookmark' ? 'Copy URL' : 'Copy' }} <kbd>⇧⌘ C</kbd></button>
+      <span class="footer-divider" aria-hidden="true"></span>
+      <button type="button" :class="active()?.favorite ? 'footer-action favorited' : 'footer-action'" @click="favorite()" :disabled="!active() || !isRankable(active().kind)" title="Favorite (Command D)" :aria-label="active()?.favorite ? 'Remove from favorites' : 'Add to favorites'" :aria-pressed="Boolean(active()?.favorite)">{{ active()?.favorite ? '★' : '☆' }} <kbd>⌘ D</kbd></button>
+      <button type="button" class="footer-action primary" @click="run()" :disabled="!active() || saving()">{{ actionLabel() }} <kbd>↵</kbd></button>
+    </div>
   </footer>
   </div>
 
@@ -1878,21 +1915,21 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       </section>
       <section :if="settingsSection() === 'appearance'" class="settings-group">
     <h2>Make yourself at home.</h2><p class="help">Follow your Mac, or choose an appearance for Scout.</p>
-    <div class="theme-options" role="group" aria-label="Appearance">
+    <div class="theme-options" role="group" aria-label="Appearance" :style="'--preview-light-surface:' + activeTheme().light.surface + ';--preview-light-selected:' + activeTheme().light.selected + ';--preview-dark-surface:' + activeTheme().dark.surface + ';--preview-dark-selected:' + activeTheme().dark.selected">
       <button type="button" :class="themePreference() === 'system' ? 'theme-option active' : 'theme-option'" @click="appearance('system')" :aria-pressed="themePreference() === 'system'"><span class="system-preview theme-preview"></span>System</button>
       <button type="button" :class="themePreference() === 'light' ? 'theme-option active' : 'theme-option'" @click="appearance('light')" :aria-pressed="themePreference() === 'light'"><span class="light-preview theme-preview"></span>Light</button>
       <button type="button" :class="themePreference() === 'dark' ? 'theme-option active' : 'theme-option'" @click="appearance('dark')" :aria-pressed="themePreference() === 'dark'"><span class="dark-preview theme-preview"></span>Dark</button>
     </div>
-    <h2>Theme</h2><p class="help">Colours and type for the palette. A theme keeps a light and a dark set, and the appearance above decides which one you see.</p>
+    <h2 class="mt-5">Theme</h2><p class="help">Colours and type for the palette. Choose a built-in palette or create your own; the appearance above decides which mode you see.</p>
     <div :if="!themeEditor()" class="setting-actions">
       <select aria-label="Theme" :value="currentThemeId()" @change="chooseTheme($event.target.value)">
-        <option value="">Scout</option>
+        <option :for="(preset, index) in builtInThemes" :key="preset.id" :value="preset.id">{{ preset.theme.name }}</option>
         <option :for="(row, index) in savedThemes()" :key="row.id" :value="String(row.id)">{{ row.name }}</option>
       </select>
       <div class="flex gap-3 items-center">
         <button type="button" class="text-action" @click="startTheme(null)">New theme</button>
-        <button :if="currentThemeId()" type="button" class="text-action" @click="startTheme(savedThemes().find(row => String(row.id) === currentThemeId()))">Edit</button>
-        <button :if="currentThemeId()" type="button" class="danger-button" @click="deleteTheme(currentThemeId())">Delete</button>
+        <button :if="customThemeSelected()" type="button" class="text-action" @click="startTheme(savedThemes().find(row => String(row.id) === currentThemeId()))">Edit</button>
+        <button :if="customThemeSelected()" type="button" class="danger-button" @click="deleteTheme(currentThemeId())">Delete</button>
       </div>
     </div>
     <details :if="!themeEditor()" class="theme-transfer">
@@ -2110,8 +2147,8 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
 .result-slot { flex-shrink: 0; }
 .result-section { height: 28px; display: flex; align-items: center; padding: 0 10px; color: var(--muted); font-size: 11px; font-weight: 500; }
 :root { --font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; --font-size: 13px; }
-:root { color-scheme: light; --surface: #fbfdff; --ink: #142238; --muted: #4d6078; --line: #dce6f2; --accent: #215ccf; --selected: #e4eeff; --icon-surface: #ecf3fb; --footer: #f1f6fc; --key: #e2ebf7; --field: #ffffff; --border: #6d819d; --outline: #b9cce3; --selected-border: #9ab9e9; --error-bg: #fde9e9; --error-ink: #922634; --glass-top: color-mix(in srgb, var(--surface) 52%, transparent); --glass-bottom: color-mix(in srgb, var(--surface) 64%, transparent); --glass-header-sheen: linear-gradient(180deg, #ffffff66 0%, transparent 100%); --glass-border: color-mix(in srgb, var(--outline) 48%, #ffffffb0); --glass-rim: inset 0 1px 0 #ffffffe0, inset 0 -1px 0 #14223812; --glass-selected-shadow: inset 0 1px 0 #ffffffb3, 0 2px 10px -4px #1422381f; --glass-card-rim: inset 0 1px 0 #ffffff8c; }
-:root.dark { color-scheme: dark; --surface: #151f2e; --ink: #eff5ff; --muted: #a9bad1; --line: #2d3e54; --accent: #8bb6ff; --selected: #243b60; --icon-surface: #243349; --footer: #111a28; --key: #26374e; --field: #192638; --border: #6c809e; --outline: #3c526e; --selected-border: #567bb4; --error-bg: #432b2e; --error-ink: #ffccd1; --glass-top: color-mix(in srgb, var(--surface) 44%, transparent); --glass-bottom: color-mix(in srgb, var(--surface) 56%, transparent); --glass-header-sheen: linear-gradient(180deg, #a9cbff16 0%, #ffffff08 35%, transparent 100%); --glass-border: color-mix(in srgb, var(--outline) 52%, #ffffff26); --glass-rim: inset 0 1px 0 #ffffff36, inset 0 -1px 0 #00000038; --glass-selected-shadow: inset 0 1px 0 #ffffff2a, 0 4px 16px -6px #00000052; --glass-card-rim: inset 0 1px 0 #ffffff1c; }
+:root { color-scheme: light; --surface: #ffffff; --ink: #0a0a0c; --muted: #63636a; --line: #e5e5ea; --accent: #111113; --selected: #f1f1f4; --icon-surface: #f3f3f6; --footer: #f7f7f9; --key: #eaeaef; --field: #ffffff; --border: #c7c7d0; --outline: #d4d4dc; --selected-border: #d4d4dc; --error-bg: #fef0f1; --error-ink: #a61b29; --glass-top: color-mix(in srgb, var(--surface) 78%, transparent); --glass-bottom: color-mix(in srgb, var(--surface) 88%, transparent); --glass-header-sheen: linear-gradient(180deg, #ffffff70 0%, transparent 100%); --glass-border: color-mix(in srgb, var(--outline) 62%, #ffffffb0); --glass-rim: inset 0 1px 0 #ffffffeb, inset 0 -1px 0 #0000000d; --glass-selected-shadow: inset 0 1px 0 #ffffffcc, 0 2px 8px -4px #0000001a; --glass-card-rim: inset 0 1px 0 #ffffff8c; }
+:root.dark { color-scheme: dark; --surface: #0c0c0e; --ink: #fafafa; --muted: #8e8e96; --line: #232328; --accent: #ffffff; --selected: #1d1d22; --icon-surface: #18181c; --footer: #09090b; --key: #222227; --field: #131316; --border: #3a3a42; --outline: #2c2c33; --selected-border: #3d3d46; --error-bg: #2b1719; --error-ink: #ffb4bc; --glass-top: color-mix(in srgb, var(--surface) 74%, transparent); --glass-bottom: color-mix(in srgb, var(--surface) 84%, transparent); --glass-header-sheen: linear-gradient(180deg, #ffffff0a 0%, #ffffff03 38%, transparent 100%); --glass-border: color-mix(in srgb, var(--outline) 64%, #ffffff1f); --glass-rim: inset 0 1px 0 #ffffff24, inset 0 -1px 0 #00000052; --glass-selected-shadow: inset 0 1px 0 #ffffff1c, 0 4px 16px -6px #00000066; --glass-card-rim: inset 0 1px 0 #ffffff14; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--ink); font: var(--font-size)/1.4 var(--font-family); -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -2120,51 +2157,64 @@ button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 main { height: 100dvh; position: relative; overflow: hidden; background: linear-gradient(180deg, var(--glass-top) 0%, var(--glass-bottom) 100%); border: 1px solid var(--glass-border); border-radius: 16px; box-shadow: var(--glass-rim); }
 .palette-content { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.palette-header { display: flex; align-items: center; gap: 12px; height: 64px; padding: 0 20px; flex-shrink: 0; background: var(--glass-header-sheen); border-bottom: 1px solid color-mix(in srgb, var(--line) 58%, transparent); }
+.palette-header { display: flex; align-items: center; gap: 10px; height: 60px; padding: 0 18px; flex-shrink: 0; background: var(--glass-header-sheen); border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent); }
 .palette-actions { display: flex; align-items: center; gap: 4px; height: auto; border: 0; padding: 0; flex-shrink: 0; }
-.palette-actions .tab, .palette-actions .new { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: 6px; }
-.palette-actions .new:hover { background: color-mix(in srgb, var(--selected) 72%, transparent); color: var(--ink); }
+.palette-actions .tab, .palette-actions .new { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: 7px; color: var(--muted); }
+.palette-actions .new:hover, .palette-actions .tab:hover { background: color-mix(in srgb, var(--selected) 88%, transparent); color: var(--ink); }
 .palette-actions .mode-badge { display: inline-flex; align-items: center; gap: 5px; max-width: 150px; white-space: nowrap; margin-right: 4px; }
 .palette-actions .mode-title { overflow: hidden; text-overflow: ellipsis; }
-.search-symbol { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border: 1px solid color-mix(in srgb, var(--selected-border) 48%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--selected) 68%, transparent); box-shadow: var(--glass-card-rim); color: var(--accent); }
+.search-symbol { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; color: var(--muted); transition: color 120ms ease; }
 .search-icon { width: 19px; height: 19px; }
-.palette-header:has(input:focus-visible) .search-symbol { border-color: var(--accent); }
-header input { flex: 1; width: 0; min-width: 0; font-size: calc(var(--font-size) * 1.615); letter-spacing: -.5px; background: transparent; border: none; padding: 8px 0; outline: none; caret-color: var(--accent); }
-header input::placeholder { color: var(--muted); }
+.palette-header:has(input:focus) .search-symbol { color: var(--ink); }
+header input { flex: 1; width: 0; min-width: 0; font-size: calc(var(--font-size) * 1.54); font-weight: 450; letter-spacing: -.45px; background: transparent; border: none; padding: 8px 0; outline: none; caret-color: var(--accent); }
+header input::placeholder { color: var(--muted); font-weight: 400; }
+.search-clear { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex-shrink: 0; border-radius: 999px; background: color-mix(in srgb, var(--key) 82%, transparent); color: var(--muted); font-size: 14px; line-height: 1; }
+.search-clear:hover { background: var(--selected); color: var(--ink); }
 input::-webkit-search-cancel-button { display: none; }
-.escape { border: 1px solid color-mix(in srgb, var(--line) 68%, transparent); border-radius: 6px; padding: 3px 7px; background: color-mix(in srgb, var(--footer) 58%, transparent); box-shadow: var(--glass-card-rim); font-size: 11px; color: var(--muted); }
-.escape:hover { border-color: var(--selected-border); color: var(--ink); }
+.escape { display: inline-flex; align-items: center; justify-content: center; height: 26px; border: 1px solid color-mix(in srgb, var(--line) 85%, transparent); border-radius: 6px; padding: 0 8px; background: color-mix(in srgb, var(--footer) 72%, transparent); box-shadow: var(--glass-card-rim); font-size: 11px; font-weight: 500; color: var(--muted); }
+.escape:hover { border-color: var(--selected-border); background: var(--selected); color: var(--ink); }
 nav { height: 40px; border-bottom: 1px solid color-mix(in srgb, var(--line) 58%, transparent); flex-shrink: 0; }
 .tab { padding: 5px 11px; border-radius: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; flex-shrink: 0; }
-.tab:hover { color: var(--ink); background: color-mix(in srgb, var(--selected) 72%, transparent); }
+.tab:hover { color: var(--ink); background: color-mix(in srgb, var(--selected) 84%, transparent); }
 .new { color: var(--muted); display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex-shrink: 0; }
-.new svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-.section-label { height: 26px; font-size: 11px; color: var(--muted); flex-shrink: 0; }
-.section-label > span:last-child { color: var(--muted); font-size: 10px; }
+.new svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; }
+.section-label { height: 28px; font-size: 11px; font-weight: 500; color: var(--muted); flex-shrink: 0; }
+.section-label > span:last-child { color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .results { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; overflow-anchor: none; padding-bottom: 6px; }
 .result { display: flex; align-items: center; gap: 12px; width: 100%; height: 52px; padding: 7px 12px; border: 1px solid transparent; text-align: left; border-radius: 10px; margin: 0; }
-.result.selected { background: color-mix(in srgb, var(--selected) 56%, transparent); border-color: color-mix(in srgb, var(--selected-border) 72%, #ffffff24); box-shadow: var(--glass-selected-shadow); }
+.result.selected { background: color-mix(in srgb, var(--selected) 82%, transparent); border-color: color-mix(in srgb, var(--selected-border) 78%, transparent); box-shadow: var(--glass-selected-shadow); }
 .result.selected .result-title { font-weight: 600; }
-.item-icon { width: 33px; height: 33px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: color-mix(in srgb, var(--icon-surface) 52%, transparent); box-shadow: var(--glass-card-rim); color: var(--accent); flex-shrink: 0; }
-.item-icon > span { width: 19px; height: 19px; }
-.result-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
-.result-title { font-size: var(--font-size); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-icon { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 9px; background: color-mix(in srgb, var(--icon-surface) 84%, transparent); border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); box-shadow: var(--glass-card-rim); color: color-mix(in srgb, var(--ink) 82%, transparent); flex-shrink: 0; }
+.item-icon > span { width: 18px; height: 18px; }
+.result-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; }
+.result-title { font-size: var(--font-size); font-weight: 500; letter-spacing: -.1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-subtitle { color: var(--muted); font-size: calc(var(--font-size) - 2px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.star { color: var(--accent); font-size: 11px; }
-.return-key { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 6px; background: color-mix(in srgb, var(--surface) 54%, transparent); box-shadow: var(--glass-card-rim); color: var(--accent); font-size: 15px; }
-footer { height: 44px; flex-shrink: 0; border-top: 1px solid color-mix(in srgb, var(--line) 48%, transparent); background: color-mix(in srgb, var(--footer) 42%, transparent); box-shadow: var(--glass-card-rim); }
+.star { color: var(--ink); font-size: 11px; opacity: .78; }
+.return-key { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--surface) 78%, transparent); box-shadow: var(--glass-card-rim); color: var(--ink); font-size: 13px; }
+footer { height: 44px; flex-shrink: 0; border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent); background: color-mix(in srgb, var(--footer) 76%, transparent); box-shadow: var(--glass-card-rim); }
 .wordmark { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 12px; font-weight: 650; letter-spacing: -.3px; }
-.footer-status { color: var(--muted); font-size: 10px; max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.footer-action { color: var(--muted); font-size: 11px; white-space: nowrap; display: flex; align-items: center; gap: 7px; }
-.footer-action.primary { min-height: 28px; padding: 3px 6px 3px 9px; border-radius: 7px; background: var(--accent); color: var(--surface); font-weight: 600; }
-.footer-action.primary kbd { color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); }
-kbd { font: 10px -apple-system, system-ui; color: var(--muted); padding: 2px 4px; border-radius: 4px; background: color-mix(in srgb, var(--key) 72%, transparent); }
+.footer-status { flex: 1; min-width: 0; color: var(--muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.footer-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; flex-shrink: 0; }
+.footer-divider { width: 1px; height: 16px; margin: 0 3px; background: color-mix(in srgb, var(--line) 90%, transparent); flex-shrink: 0; }
+.footer-action { color: var(--muted); font-size: 11px; font-weight: 500; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; padding: 4px 7px; border-radius: 7px; }
+.footer-action:not(:disabled):hover { background: color-mix(in srgb, var(--selected) 90%, transparent); color: var(--ink); }
+.footer-action.danger:not(:disabled):hover { background: color-mix(in srgb, var(--error-bg) 82%, transparent); color: var(--error-ink); }
+.footer-action.favorited { color: var(--ink); }
+.footer-action.primary { min-height: 28px; padding: 3px 6px 3px 10px; border-radius: 7px; background: var(--accent); color: var(--surface); font-weight: 600; }
+.footer-action.primary:not(:disabled):hover { background: var(--accent); color: var(--surface); opacity: .9; }
+.footer-action.primary kbd { color: inherit; background: color-mix(in srgb, currentColor 16%, transparent); border-color: transparent; }
+kbd { font: 10px -apple-system, system-ui; font-weight: 500; color: var(--muted); padding: 2px 5px; border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); border-radius: 4px; background: color-mix(in srgb, var(--key) 82%, transparent); }
 .empty { margin: 35px auto; max-width: 340px; text-align: center; font-size: 16px; color: var(--ink); }
 .empty-detail { color: var(--muted); font-size: 12px; line-height: 1.6; }
-.text-action { color: var(--accent); font-size: 11px; }
-.error { margin: 6px 20px; padding: 8px 10px; background: var(--error-bg); color: var(--error-ink); border-radius: 5px; font-size: 12px; }
-.error-banner { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.text-action { color: var(--accent); font-size: 11px; font-weight: 500; }
+.text-action:not(:disabled):hover { text-decoration: underline; }
+.error { margin: 6px 18px; padding: 8px 11px; background: var(--error-bg); color: var(--error-ink); border: 1px solid color-mix(in srgb, var(--error-ink) 24%, transparent); border-radius: 8px; font-size: 12px; }
+.error-banner { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.error-text { min-width: 0; line-height: 1.4; }
+.error-controls { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .error-action { flex: none; font-size: 11px; color: var(--error-ink); text-decoration: underline; white-space: nowrap; }
+.error-dismiss { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; color: var(--error-ink); opacity: .75; font-size: 15px; line-height: 1; }
+.error-dismiss:hover { opacity: 1; background: color-mix(in srgb, var(--error-ink) 14%, transparent); }
 .editor { position: absolute; inset: 0; background: color-mix(in srgb, var(--surface) 32%, transparent); z-index: 10; display: flex; flex-direction: column; min-height: 0; }
 .editor h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.5px; }
 .editor label { display: block; font-size: 12px; margin: 8px 0 4px; color: var(--ink); }
@@ -2176,8 +2226,8 @@ kbd { font: 10px -apple-system, system-ui; color: var(--muted); padding: 2px 4px
 .secondary-button, .save-button { padding: 7px 13px; border-radius: 6px; }
 .secondary-button { background: var(--selected); }
 .save-button { background: var(--accent); color: var(--surface); font-weight: 600; }
-@media (max-width: 600px) { .palette-header { padding-inline: 16px; gap: 9px; } .palette-actions .mode-badge { max-width: 110px; } header input { font-size: 18px; } .footer-status { display: none; } .tab { padding-inline: 7px; } }
-@media (prefers-reduced-motion: no-preference) { .tab, .result { transition: background-color 90ms ease; } }
+@media (max-width: 600px) { .palette-header { padding-inline: 14px; gap: 8px; } .palette-actions .mode-badge { max-width: 110px; } header input { font-size: 18px; } .footer-status { display: none; } .tab { padding-inline: 7px; } footer .footer-action:not(.primary) kbd { display: none; } }
+@media (prefers-reduced-motion: no-preference) { .tab, .result, .footer-action { transition: background-color 90ms ease, color 90ms ease; } }
 header input:focus-visible { outline: none; }
 .item-icon > img { width: 34px; height: 34px; object-fit: contain; }
 .github-tools { height: 40px; flex-shrink: 0; border-bottom: 1px solid var(--line); }
@@ -2295,9 +2345,9 @@ header input:focus-visible { outline: none; }
 .theme-option { display: flex; flex-direction: column; gap: 9px; align-items: center; border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 12px; }
 .theme-option.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .theme-preview { display: block; width: 100%; height: 48px; border: 1px solid var(--border); border-radius: 5px; }
-.light-preview { background: #fbfdff; box-shadow: inset 0 -12px #e4eeff; }
-.dark-preview { background: #151f2e; box-shadow: inset 0 -12px #243b60; }
-.system-preview { background: linear-gradient(90deg, #fbfdff 50%, #151f2e 50%); }
+.light-preview { background: var(--preview-light-surface, #ffffff); box-shadow: inset 0 -12px var(--preview-light-selected, #f1f1f4); }
+.dark-preview { background: var(--preview-dark-surface, #0c0c0e); box-shadow: inset 0 -12px var(--preview-dark-selected, #1d1d22); }
+.system-preview { background: linear-gradient(90deg, var(--preview-light-surface, #ffffff) 50%, var(--preview-dark-surface, #0c0c0e) 50%); }
 .danger-button { font-size: 11px; color: var(--error-ink); border: 1px solid var(--border); border-radius: 5px; padding: 6px 10px; }
 .theme-editor { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .theme-type { display: flex; gap: 12px; }
@@ -2309,23 +2359,26 @@ header input:focus-visible { outline: none; }
 .theme-swatch { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
 .theme-swatch input[type=color] { width: 26px; height: 26px; flex: none; padding: 0; border: 1px solid var(--border); border-radius: 5px; background: none; }
 .theme-transfer { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
-.theme-transfer summary { font-size: 12px; color: var(--muted); cursor: default; }
+.theme-transfer summary { font-size: 12px; color: var(--muted); cursor: pointer; }
 .theme-transfer textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
 .shortcut-field { display: flex; gap: 10px; align-items: center; }
 .shortcut-field input { flex: 1; min-width: 0; }
 .shortcut-field input:focus { border-color: var(--accent); }
 .bookmark-browsers { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 2px 14px; }
-.mode-badge { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--selected); color: var(--ink); font-size: 11px; font-weight: 500; cursor: default; }
-.mode-badge:hover { color: var(--ink); }
+.mode-badge { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 6px; background: var(--selected); color: var(--ink); font-size: 11px; font-weight: 500; cursor: pointer; }
+.mode-badge:hover { border-color: var(--selected-border); color: var(--ink); }
 .result-grid { display: grid; gap: 4px; padding: 4px 0 8px; }
-.tile { display: flex; align-items: center; justify-content: center; height: 42px; border: 0; border-radius: 8px; background: transparent; cursor: default; }
+.tile { display: flex; align-items: center; justify-content: center; height: 42px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
 .tile.selected { background: var(--selected); }
 .tile-glyph { font-size: 24px; line-height: 1; }
 .detail { position: absolute; inset: 0; z-index: 20; display: flex; align-items: stretch; justify-content: center; padding: 20px 20px 30px; }
-.detail-backdrop { position: absolute; inset: 0; background: color-mix(in srgb, var(--surface) 84%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+.detail-backdrop { position: absolute; inset: 0; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
 .detail-page { position: relative; width: 100%; max-width: 640px; overflow: auto; padding: 4px 8px; color: var(--ink); user-select: text; outline: none; }
+.detail-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.detail-header > div { min-width: 0; }
+.detail-copy { flex-shrink: 0; font-size: 11px; padding: 5px 10px; }
 .detail-title { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.2px; }
-.detail-subtitle { margin: 2px 0 14px; font-size: 11px; color: var(--muted); }
+.detail-subtitle { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
 .detail-heading { margin: 16px 0 6px; font-weight: 600; letter-spacing: -.2px; }
 .detail-h1 { font-size: 15px; } .detail-h2 { font-size: 13px; } .detail-h3 { font-size: 12px; color: var(--muted); }
 .detail-paragraph { margin: 0 0 10px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
@@ -2368,7 +2421,11 @@ header input:focus-visible { outline: none; }
 .usage-stats > div { border: 1px solid var(--line); border-radius: 7px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
 .usage-stats strong { font-size: 22px; font-weight: 600; }
 .usage-stats span { color: var(--muted); font-size: 11px; }
-.results, .dialog-body { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.results, .dialog-body { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--border) 75%, transparent) transparent; }
+.results::-webkit-scrollbar, .dialog-body::-webkit-scrollbar { width: 6px; }
+.results::-webkit-scrollbar-track, .dialog-body::-webkit-scrollbar-track { background: transparent; }
+.results::-webkit-scrollbar-thumb, .dialog-body::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--border) 62%, transparent); border-radius: 999px; }
+.results::-webkit-scrollbar-thumb:hover, .dialog-body::-webkit-scrollbar-thumb:hover { background: var(--border); }
 .package-logo { background: var(--icon-surface); border-radius: 8px; padding: 3px; }
 .package-badge { flex: 0 0 auto; color: var(--muted); font-size: 10px; border: 1px solid var(--line); padding: 3px 7px; border-radius: 5px; }
 .package-heading { display: flex; align-items: center; gap: 14px; }

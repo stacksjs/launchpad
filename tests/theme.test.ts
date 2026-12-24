@@ -2,9 +2,9 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  builtInTheme, defaultFont, defaultFontStack, isBuiltInTheme, isThemeColor, maxFontSize, minFontSize,
+  builtInTheme, builtInThemeById, builtInThemes, defaultFont, defaultFontStack, isBuiltInTheme, isThemeColor, maxFontSize, minFontSize,
   parseThemeDocument, readFontFamily, readFontSize, readStoredTheme, readTheme, readThemeColors,
-  serializeTheme, themeFontVariables, themeTokens, themeVariables,
+  resolveThemeSelection, serializeTheme, themeFontVariables, themeTokens, themeVariables,
 } from '../resources/functions/theme'
 
 test('only plain hex colours are accepted', () => {
@@ -121,4 +121,22 @@ test('the built-in values match the stylesheet', () => {
   }
   expect(read(':root')).toMatchObject(builtInTheme.light)
   expect(read(':root.dark')).toMatchObject(builtInTheme.dark)
+})
+
+test('built-in theme presets include the monochrome default and resolve alongside saved themes', () => {
+  expect(builtInThemes[0]?.id).toBe('')
+  expect(builtInThemes[0]?.theme).toEqual(builtInTheme)
+  expect(builtInThemeById('')).toEqual(builtInTheme)
+  expect(builtInThemeById('preset:noir')?.dark.surface).toBe('#000000')
+  expect(builtInThemeById('preset:ocean')?.name).toBe('Scout Blue')
+  expect(builtInThemeById('preset:unknown')).toBeNull()
+  for (const preset of builtInThemes) {
+    for (const mode of ['light', 'dark'] as const) {
+      for (const token of themeTokens) expect(isThemeColor(preset.theme[mode][token])).toBe(true)
+    }
+  }
+  const saved = [{ id: 7, name: 'Custom', light: JSON.stringify({ surface: '#eeeeee' }), dark: JSON.stringify({ surface: '#121212' }), font: '' }]
+  expect(resolveThemeSelection('preset:graphite', saved).name).toBe('Graphite')
+  expect(resolveThemeSelection('7', saved).name).toBe('Custom')
+  expect(resolveThemeSelection('missing', saved)).toEqual(builtInTheme)
 })

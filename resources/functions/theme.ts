@@ -22,20 +22,93 @@ export const defaultFont: ThemeFont = { family: '', size: 13 }
 /** What the stylesheet asks for when a theme names no family of its own. */
 export const defaultFontStack = '-apple-system, BlinkMacSystemFont, system-ui, sans-serif'
 
-/** The values the stylesheet ships with. A new theme starts here, and any value a saved theme omits falls back here. */
+/** The values the stylesheet ships with. A modern monochrome black-and-white default; any omitted token falls back here. */
 export const builtInTheme: Theme = {
   name: 'Scout',
   light: {
-    'surface': '#fbfdff', 'ink': '#142238', 'muted': '#4d6078', 'line': '#dce6f2', 'accent': '#215ccf',
-    'selected': '#e4eeff', 'icon-surface': '#ecf3fb', 'footer': '#f1f6fc', 'key': '#e2ebf7', 'field': '#ffffff',
-    'border': '#6d819d', 'outline': '#b9cce3', 'selected-border': '#9ab9e9', 'error-bg': '#fde9e9', 'error-ink': '#922634',
+    'surface': '#ffffff', 'ink': '#0a0a0c', 'muted': '#63636a', 'line': '#e5e5ea', 'accent': '#111113',
+    'selected': '#f1f1f4', 'icon-surface': '#f3f3f6', 'footer': '#f7f7f9', 'key': '#eaeaef', 'field': '#ffffff',
+    'border': '#c7c7d0', 'outline': '#d4d4dc', 'selected-border': '#d4d4dc', 'error-bg': '#fef0f1', 'error-ink': '#a61b29',
   },
   dark: {
-    'surface': '#151f2e', 'ink': '#eff5ff', 'muted': '#a9bad1', 'line': '#2d3e54', 'accent': '#8bb6ff',
-    'selected': '#243b60', 'icon-surface': '#243349', 'footer': '#111a28', 'key': '#26374e', 'field': '#192638',
-    'border': '#6c809e', 'outline': '#3c526e', 'selected-border': '#567bb4', 'error-bg': '#432b2e', 'error-ink': '#ffccd1',
+    'surface': '#0c0c0e', 'ink': '#fafafa', 'muted': '#8e8e96', 'line': '#232328', 'accent': '#ffffff',
+    'selected': '#1d1d22', 'icon-surface': '#18181c', 'footer': '#09090b', 'key': '#222227', 'field': '#131316',
+    'border': '#3a3a42', 'outline': '#2c2c33', 'selected-border': '#3d3d46', 'error-bg': '#2b1719', 'error-ink': '#ffb4bc',
   },
   font: defaultFont,
+}
+
+export interface BuiltInThemePreset { id: string, theme: Theme }
+
+/** Curated built-in themes available out of the box alongside the default monochrome Scout theme. */
+export const builtInThemes: readonly BuiltInThemePreset[] = [
+  { id: '', theme: builtInTheme },
+  {
+    id: 'preset:noir',
+    theme: {
+      name: 'Noir',
+      light: {
+        'surface': '#fcfcfd', 'ink': '#000000', 'muted': '#58585f', 'line': '#e2e2e7', 'accent': '#000000',
+        'selected': '#ededf0', 'icon-surface': '#f2f2f5', 'footer': '#f5f5f7', 'key': '#e4e4e9', 'field': '#ffffff',
+        'border': '#bdbdc6', 'outline': '#ceced6', 'selected-border': '#c2c2cb', 'error-bg': '#fdecee', 'error-ink': '#9e1927',
+      },
+      dark: {
+        'surface': '#000000', 'ink': '#ffffff', 'muted': '#8a8a91', 'line': '#1c1c20', 'accent': '#ffffff',
+        'selected': '#16161a', 'icon-surface': '#121215', 'footer': '#050506', 'key': '#1c1c21', 'field': '#0a0a0c',
+        'border': '#34343c', 'outline': '#26262c', 'selected-border': '#3a3a43', 'error-bg': '#261214', 'error-ink': '#ffadb6',
+      },
+      font: defaultFont,
+    },
+  },
+  {
+    id: 'preset:graphite',
+    theme: {
+      name: 'Graphite',
+      light: {
+        'surface': '#f9f9fb', 'ink': '#18181b', 'muted': '#67676f', 'line': '#e4e4e8', 'accent': '#27272a',
+        'selected': '#ececf0', 'icon-surface': '#efeff3', 'footer': '#f2f2f5', 'key': '#e5e5ea', 'field': '#ffffff',
+        'border': '#c4c4cc', 'outline': '#d4d4db', 'selected-border': '#ccccd4', 'error-bg': '#fdf0f1', 'error-ink': '#a32130',
+      },
+      dark: {
+        'surface': '#161618', 'ink': '#f4f4f5', 'muted': '#9c9ca4', 'line': '#2c2c31', 'accent': '#e4e4e7',
+        'selected': '#25252a', 'icon-surface': '#202024', 'footer': '#121214', 'key': '#2a2a30', 'field': '#1c1c1f',
+        'border': '#44444c', 'outline': '#35353c', 'selected-border': '#4c4c56', 'error-bg': '#321c1f', 'error-ink': '#ffbcc3',
+      },
+      font: defaultFont,
+    },
+  },
+  {
+    id: 'preset:ocean',
+    theme: {
+      name: 'Scout Blue',
+      light: {
+        'surface': '#fbfdff', 'ink': '#142238', 'muted': '#4d6078', 'line': '#dce6f2', 'accent': '#215ccf',
+        'selected': '#e4eeff', 'icon-surface': '#ecf3fb', 'footer': '#f1f6fc', 'key': '#e2ebf7', 'field': '#ffffff',
+        'border': '#6d819d', 'outline': '#b9cce3', 'selected-border': '#9ab9e9', 'error-bg': '#fde9e9', 'error-ink': '#922634',
+      },
+      dark: {
+        'surface': '#151f2e', 'ink': '#eff5ff', 'muted': '#a9bad1', 'line': '#2d3e54', 'accent': '#8bb6ff',
+        'selected': '#243b60', 'icon-surface': '#243349', 'footer': '#111a28', 'key': '#26374e', 'field': '#192638',
+        'border': '#6c809e', 'outline': '#3c526e', 'selected-border': '#567bb4', 'error-bg': '#432b2e', 'error-ink': '#ffccd1',
+      },
+      font: defaultFont,
+    },
+  },
+]
+
+export function builtInThemeById(id: string): Theme | null {
+  return builtInThemes.find(entry => entry.id === id)?.theme ?? null
+}
+
+/** Resolves a stored preference id against built-in presets first, then user-saved themes, falling back to Scout. */
+export function resolveThemeSelection(
+  id: string,
+  saved: readonly { id?: unknown, name?: unknown, light?: unknown, dark?: unknown, font?: unknown }[],
+): Theme {
+  const preset = builtInThemeById(id)
+  if (preset) return preset
+  const row = saved.find(item => String(item.id) === id)
+  return row ? readStoredTheme(row) : builtInTheme
 }
 
 /**
