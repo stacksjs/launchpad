@@ -94,6 +94,74 @@ export const builtInThemes: readonly BuiltInThemePreset[] = [
       font: defaultFont,
     },
   },
+  {
+    id: 'preset:paper',
+    theme: {
+      name: 'Paper',
+      light: {
+        'surface': '#faf8f5', 'ink': '#1c1917', 'muted': '#6c665f', 'line': '#e7e2da', 'accent': '#1c1917',
+        'selected': '#efeae2', 'icon-surface': '#f3efe8', 'footer': '#f4f0ea', 'key': '#e9e4dc', 'field': '#ffffff',
+        'border': '#c9c1b6', 'outline': '#d8d1c7', 'selected-border': '#cdc5b9', 'error-bg': '#fdefef', 'error-ink': '#a1232d',
+      },
+      dark: {
+        'surface': '#141311', 'ink': '#f5f2ec', 'muted': '#9a948a', 'line': '#292622', 'accent': '#f5f2ec',
+        'selected': '#22201c', 'icon-surface': '#1c1a17', 'footer': '#0f0e0c', 'key': '#262420', 'field': '#191714',
+        'border': '#423e38', 'outline': '#33302b', 'selected-border': '#4a453e', 'error-bg': '#2e1a1c', 'error-ink': '#ffb5bc',
+      },
+      font: defaultFont,
+    },
+  },
+  {
+    id: 'preset:slate',
+    theme: {
+      name: 'Slate',
+      light: {
+        'surface': '#f8fafc', 'ink': '#0f172a', 'muted': '#5b677a', 'line': '#e2e8f0', 'accent': '#0f172a',
+        'selected': '#e9eff6', 'icon-surface': '#eef2f7', 'footer': '#f1f5f9', 'key': '#e2e8f0', 'field': '#ffffff',
+        'border': '#b6c2d1', 'outline': '#cbd5e1', 'selected-border': '#bfcddd', 'error-bg': '#fef1f2', 'error-ink': '#a51d2d',
+      },
+      dark: {
+        'surface': '#0f131a', 'ink': '#f1f5f9', 'muted': '#909eb2', 'line': '#222a36', 'accent': '#e2e8f0',
+        'selected': '#1b222e', 'icon-surface': '#161c26', 'footer': '#0b0e14', 'key': '#202836', 'field': '#131820',
+        'border': '#394558', 'outline': '#2c3647', 'selected-border': '#425066', 'error-bg': '#2d181c', 'error-ink': '#ffb5bd',
+      },
+      font: defaultFont,
+    },
+  },
+  {
+    id: 'preset:emerald',
+    theme: {
+      name: 'Emerald',
+      light: {
+        'surface': '#ffffff', 'ink': '#0b1410', 'muted': '#566860', 'line': '#e1ebe6', 'accent': '#059669',
+        'selected': '#ecf7f2', 'icon-surface': '#f0f7f4', 'footer': '#f4faf7', 'key': '#e3efe9', 'field': '#ffffff',
+        'border': '#b5cdc1', 'outline': '#cadcd3', 'selected-border': '#86d4b3', 'error-bg': '#fef0f1', 'error-ink': '#a61b29',
+      },
+      dark: {
+        'surface': '#0b0f0d', 'ink': '#f3faf6', 'muted': '#889c92', 'line': '#1d2923', 'accent': '#34d399',
+        'selected': '#14241d', 'icon-surface': '#121b17', 'footer': '#080b09', 'key': '#192620', 'field': '#0f1613',
+        'border': '#31473c', 'outline': '#24362d', 'selected-border': '#2f6a52', 'error-bg': '#2b1719', 'error-ink': '#ffb4bc',
+      },
+      font: defaultFont,
+    },
+  },
+  {
+    id: 'preset:amber',
+    theme: {
+      name: 'Amber',
+      light: {
+        'surface': '#fffdf9', 'ink': '#19140c', 'muted': '#6d6253', 'line': '#ece3d5', 'accent': '#b45309',
+        'selected': '#f9f0e1', 'icon-surface': '#faf3e8', 'footer': '#fbf6ee', 'key': '#efe5d5', 'field': '#ffffff',
+        'border': '#d0bfa6', 'outline': '#e0d3be', 'selected-border': '#e2b574', 'error-bg': '#fef0f1', 'error-ink': '#a61b29',
+      },
+      dark: {
+        'surface': '#0e0d0b', 'ink': '#fbf8f2', 'muted': '#9b9182', 'line': '#27231c', 'accent': '#f59e0b',
+        'selected': '#211c14', 'icon-surface': '#191611', 'footer': '#0a0907', 'key': '#252019', 'field': '#14120e',
+        'border': '#443c30', 'outline': '#342e24', 'selected-border': '#6f5120', 'error-bg': '#2d1819', 'error-ink': '#ffb4bc',
+      },
+      font: defaultFont,
+    },
+  },
 ]
 
 export function builtInThemeById(id: string): Theme | null {
