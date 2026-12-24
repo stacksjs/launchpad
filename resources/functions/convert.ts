@@ -102,7 +102,25 @@ const categories: readonly Category[] = [
   { name: 'css', units: [
     { symbol: 'px', names: ['px', ...plural('pixel')], factor: 1 },
     { symbol: 'rem', names: ['rem', 'rems'], factor: 16 },
+    { symbol: 'em', names: ['em', 'ems'], factor: 16 },
+    { symbol: 'pc', names: ['pc', ...plural('pica')], factor: 16 },
     { symbol: 'pt', names: ['csspt', ...plural('point')], factor: 96 / 72 },
+  ] },
+  { name: 'bitrate', units: [
+    { symbol: 'bps', names: ['bps', 'bit/s', 'bits/s'], factor: 1 },
+    { symbol: 'kbps', names: ['kbps', 'kbit/s'], factor: 1e3 },
+    { symbol: 'Mbps', names: ['mbps', 'mbit/s'], factor: 1e6 },
+    { symbol: 'Gbps', names: ['gbps', 'gbit/s'], factor: 1e9 },
+    { symbol: 'B/s', names: [], exact: ['B/s'], factor: 8 },
+    { symbol: 'KB/s', names: [], exact: ['KB/s'], factor: 8e3 },
+    { symbol: 'MB/s', names: [], exact: ['MB/s'], factor: 8e6 },
+    { symbol: 'GB/s', names: [], exact: ['GB/s'], factor: 8e9 },
+  ] },
+  { name: 'frequency', units: [
+    { symbol: 'Hz', names: ['hz', 'hertz'], factor: 1 },
+    { symbol: 'kHz', names: ['khz', 'kilohertz'], factor: 1e3 },
+    { symbol: 'MHz', names: ['mhz', 'megahertz'], factor: 1e6 },
+    { symbol: 'GHz', names: ['ghz', 'gigahertz'], factor: 1e9 },
   ] },
   { name: 'energy', units: [
     { symbol: 'J', names: ['j', ...plural('joule')], exact: ['J'], factor: 1 },
@@ -210,7 +228,7 @@ export function parseConversion(input: string): ParsedConversion | null {
 }
 
 export const currencyCodes = ['AUD', 'BGN', 'BRL', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'EUR', 'GBP', 'HKD', 'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'JPY', 'KRW', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'RON', 'SEK', 'SGD', 'THB', 'TRY', 'USD', 'ZAR'] as const
-const currencyNames: Record<string, string> = { dollar: 'USD', dollars: 'USD', buck: 'USD', bucks: 'USD', euro: 'EUR', euros: 'EUR', pound: 'GBP', pounds: 'GBP', sterling: 'GBP', yen: 'JPY', franc: 'CHF', francs: 'CHF', rupee: 'INR', rupees: 'INR', yuan: 'CNY', won: 'KRW', peso: 'MXN', pesos: 'MXN', krona: 'SEK', rand: 'ZAR', lira: 'TRY' }
+const currencyNames: Record<string, string> = { dollar: 'USD', dollars: 'USD', buck: 'USD', bucks: 'USD', euro: 'EUR', euros: 'EUR', pound: 'GBP', pounds: 'GBP', sterling: 'GBP', yen: 'JPY', franc: 'CHF', francs: 'CHF', rupee: 'INR', rupees: 'INR', yuan: 'CNY', rmb: 'CNY', renminbi: 'CNY', won: 'KRW', peso: 'MXN', pesos: 'MXN', krona: 'SEK', krone: 'NOK', rand: 'ZAR', lira: 'TRY', zloty: 'PLN', real: 'BRL', reais: 'BRL', baht: 'THB', ringgit: 'MYR', shekel: 'ILS', shekels: 'ILS', forint: 'HUF', koruna: 'CZK', rupiah: 'IDR' }
 
 export function resolveCurrency(value: string): string | null {
   const key = value.trim().replace(/\.$/, '')
@@ -243,8 +261,22 @@ export function formatQuantity(value: number, digits = 10): string {
 
 export type RatesState = { enabled: false } | { enabled: true, table: ExchangeRates | null }
 
+const compoundHeightPattern = /^\s*(\d+(?:\.\d+)?)\s*(?:'|ft|feet|foot)\s*(\d+(?:\.\d+)?)\s*(?:"|in|inch|inches)?\s*(?:in|to|as|into|=|->|→|=>)\s*(.+?)\s*$/i
+
 /** A unit or currency conversion shaped like a calculator row, or a prompt to enable rates. Null when the text is not a conversion. */
 export function conversionResult(input: string, rates: RatesState = { enabled: false }): Result | null {
+  const height = compoundHeightPattern.exec(input)
+  if (height) {
+    const feet = Number(height[1])
+    const inches = Number(height[2])
+    const toUnit = resolveUnit(height[3]!)
+    if (Number.isFinite(feet) && Number.isFinite(inches) && toUnit?.category === 'length') {
+      const totalMeters = feet * 0.3048 + inches * 0.0254
+      const value = totalMeters / toUnit.factor
+      const answer = formatQuantity(value)
+      return { key: 'conversion', title: `${feet}'${inches}" = ${answer} ${toUnit.symbol}`, subtitle: 'Conversion · Copy result', kind: 'calculator', content: answer }
+    }
+  }
   const parsed = parseConversion(input)
   if (!parsed) return null
   const fromUnit = resolveUnit(parsed.from)
