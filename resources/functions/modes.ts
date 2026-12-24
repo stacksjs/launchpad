@@ -48,3 +48,19 @@ const results: readonly Result[] = modes.map(mode => ({
 export function modeResults(): readonly Result[] {
   return results
 }
+
+const setupRows: readonly Result[] = [
+  { key: 'setup:general', title: 'Scout Settings', subtitle: 'Settings · General, login items, and startup', kind: 'setup', content: 'general', searchAliases: ['preferences', 'settings', 'open settings'] },
+  { key: 'setup:appearance', title: 'Scout Appearance & Themes', subtitle: 'Settings · Light, dark, monochrome, and custom themes', kind: 'setup', content: 'appearance', searchAliases: ['themes', 'color scheme', 'monochrome', 'noir', 'dark mode theme'] },
+  { key: 'setup:shortcuts', title: 'Scout Shortcuts', subtitle: 'Settings · Global hotkeys and palette key cheatsheet', kind: 'setup', content: 'shortcuts', searchAliases: ['hotkeys', 'keybindings', 'keyboard shortcuts'] },
+  { key: 'setup:updates', title: 'Check for Scout Updates', subtitle: 'Settings · Software Update and release downloads', kind: 'setup', content: 'updates', searchAliases: ['software update', 'upgrade scout', 'update scout'] },
+  { key: 'setup:search', title: 'Scout Search Settings', subtitle: 'Settings · Files, bookmarks, web engine, and currencies', kind: 'setup', content: 'search', searchAliases: ['web engine', 'bookmarks settings', 'currency settings'] },
+  { key: 'setup:clipboard', title: 'Scout Clipboard Settings', subtitle: 'Settings · Recording, retention, and clear history', kind: 'setup', content: 'clipboard', searchAliases: ['clipboard retention', 'clipboard preferences'] },
+  { key: 'setup:sync', title: 'Scout Sync & Backup', subtitle: 'Settings · Export and import your setup across Macs', kind: 'setup', content: 'sync', searchAliases: ['export settings', 'import settings', 'backup scout'] },
+  { key: 'setup:usage', title: 'Scout Usage Statistics', subtitle: 'Settings · Local activity summary on this Mac', kind: 'setup', content: 'usage', searchAliases: ['activity stats', 'year in review', 'usage stats'] },
+]
+
+/** Searchable shortcuts directly into Scout's own Settings panes; hidden from the idle view. */
+export function settingsResults(): readonly Result[] {
+  return setupRows
+}

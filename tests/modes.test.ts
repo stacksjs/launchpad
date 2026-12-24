@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { modeById, modeResults, modes } from '../resources/functions/modes'
+import { modeById, modeResults, modes, settingsResults } from '../resources/functions/modes'
 import { categoryOrder } from '../resources/functions/launcher-results'
 import { idleVisible } from '../resources/functions/result-list'
 import { createResultSearch } from '../resources/functions/search'
@@ -32,4 +32,8 @@ test('the words people reach for find the mode', () => {
 test('modes stay out of the idle list, which is for your own things', () => {
   for (const row of modeResults()) expect(idleVisible(row)).toBe(false)
   expect(modeResults().every(row => row.kind === 'mode' && row.key === `mode:${row.content}`)).toBe(true)
+  for (const row of settingsResults()) expect(idleVisible(row)).toBe(false)
+  const search = createResultSearch([...settingsResults()])
+  expect(search('monochrome')[0]?.content).toBe('appearance')
+  expect(search('upgrade scout')[0]?.content).toBe('updates')
 })
