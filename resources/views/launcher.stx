@@ -261,6 +261,7 @@ let githubEpoch = 0
 let githubRequest: AbortController | null = null
 const search = useRef('search')
 const commandTitle = useRef('commandTitle')
+const commandContent = useRef('commandContent')
 const detailPane = useRef('detailPane')
 const list = useRef('results')
 let cleanup = () => {}
@@ -1323,7 +1324,12 @@ async function copyActiveQuick() {
   if (!item) return
   const text = item.detail || (['calculator', 'clipboard', 'snippet', 'emoji', 'quicklink', 'bookmark'].includes(item.kind) ? item.content : item.title)
   if (!text) return
-  try { await clipboard.writeText(text); showToast('Copied') }
+  try {
+    await clipboard.writeText(text)
+    const single = text.replace(/\s+/g, ' ').trim()
+    const preview = single.length > 28 ? `${single.slice(0, 27)}…` : single
+    showToast(preview ? `Copied “${preview}”` : 'Copied')
+  }
   catch (reason) { fail(reason) }
 }
 async function copySecondary() {
@@ -1411,7 +1417,21 @@ function jumpToDetailHeading(index) {
   document.getElementById('detail-block-' + index)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 function insertPlaceholder(name) {
-  content.set(content() + '{' + name + '}')
+  const token = '{' + name + '}'
+  const el = commandContent.current
+  const current = content()
+  if (el && typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number') {
+    const start = el.selectionStart
+    const end = el.selectionEnd
+    content.set(current.slice(0, start) + token + current.slice(end))
+    void nextTick(() => {
+      el.focus()
+      const caret = start + token.length
+      el.setSelectionRange?.(caret, caret)
+    })
+    return
+  }
+  content.set(current + token)
 }
 const quicklinkPreview = derived(() => {
   const raw = content().trim()
@@ -1419,13 +1439,69 @@ const quicklinkPreview = derived(() => {
   try { return quicklinkUrl(raw, 'scout') }
   catch { return '' }
 })
+const snippetPreview = derived(() => {
+  const raw = content()
+  if (kind() !== 'snippet' || !raw.includes('{')) return ''
+  const now = new Date()
+  const pad = (value: number, width = 2) => String(value).padStart(width, '0')
+  const date = `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}`
+  const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+  const values: Record<string, string> = {
+    date,
+    time,
+    datetime: `${date} ${time}`,
+    weekday: weekdays[now.getDay()]!,
+    month: months[now.getMonth()]!,
+    day: pad(now.getDate()),
+    year: pad(now.getFullYear(), 4),
+    iso: now.toISOString(),
+    timestamp: String(Math.floor(now.getTime() / 1000)),
+    uuid: 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx',
+    clipboard: '<clipboard>',
+  }
+  let matched = false
+  const rendered = raw.replace(/\{\{(\w+)\}\}|\{(\w+)\}/g, (full, escaped, name) => {
+    if (escaped && Object.hasOwn(values, escaped)) {
+      matched = true
+      return `{${escaped}}`
+    }
+    if (name && Object.hasOwn(values, name)) {
+      matched = true
+      return values[name]!
+    }
+    return full
+  })
+  if (!matched) return ''
+  const single = rendered.replace(/\s+/g, ' ').trim()
+  return single.length > 110 ? `${single.slice(0, 109)}…` : single
+})
+const searchPlaceholder = derived(() => {
+  const mode = category()
+  if (mode === 'clipboard') return 'Search clipboard text or source app…'
+  if (mode === 'emoji') return 'Search emoji or :shortcode…'
+  if (mode === 'file') return browsePath() ? 'Filter files in this folder…' : 'Search files on this Mac…'
+  if (mode === 'window') return 'Search open windows…'
+  if (mode === 'contact') return 'Search contacts by name or company…'
+  if (mode === 'event') return 'Search upcoming calendar events…'
+  if (mode === 'music') return 'Search Apple Music library…'
+  if (mode === 'github') return 'Search GitHub repositories, issues, or PRs…'
+  if (mode === 'pantry') return 'Search Pantry packages…'
+  if (mode === 'quicklink') return 'Search saved quicklinks…'
+  if (mode === 'snippet') return 'Search saved snippets…'
+  if (mode === 'application') return 'Search installed applications…'
+  return 'Search apps, files, and commands…'
+})
 const paletteShortcutReference = [
+  ['Move selection up / down', '↑ ↓ · ⌃ P / ⌃ N'],
   ['Quick run visible rows 1–9', '⌘ 1–9'],
-  ['Enter mode, folder, or quicklink', '⇥'],
+  ['Enter mode, folder, or chain math', '⇥'],
   ['Quick copy without closing', '⌘ C'],
   ['Reveal app or copy URL', '⌥ ↵'],
   ['Favorite or unfavorite result', '⌘ D'],
   ['Edit command or app aliases', '⌘ E'],
+  ['Save inside Command Editor', '⌘ ↵'],
   ['Full text detail view', '⌘ Y'],
   ['Large type display', '⌘ L'],
   ['Clipboard History', '⇧⌘ V'],
@@ -1699,6 +1775,7 @@ function key(event) {
     return
   }
   if (event.metaKey && event.key === ',') { event.preventDefault(); if (settings()) closeSettings(); else openSettings(); return }
+  if (editor() && event.metaKey && event.key === 'Enter') { event.preventDefault(); void saveCommand(); return }
   if (settings() || packageDetail() || editor()) return
   if (event.key === 'Meta') { commandHeld.set(true); return }
   if (event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && /^[1-9]$/.test(event.key)) {
@@ -1720,6 +1797,18 @@ function key(event) {
     if (item?.kind === 'quicklink' && item.content?.includes('{query}')) {
       event.preventDefault()
       query.set((item.alias || item.title) + ' ')
+      void nextTick(() => search.current?.focus())
+      return
+    }
+    if (item?.kind === 'setup') {
+      event.preventDefault()
+      chooseSettings(item.content)
+      openSettings()
+      return
+    }
+    if (item?.kind === 'calculator' && item.content) {
+      event.preventDefault()
+      query.set(item.content + ' ')
       void nextTick(() => search.current?.focus())
       return
     }
@@ -1862,7 +1951,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
   <div class="palette-content" x-show="!settings() && !editor() && !packageDetail()">
   <header class="palette-header" @mousedown="nativeWindow.startDrag()">
     <span class="search-symbol" aria-hidden="true"><span class="i-f7-search search-icon"></span></span>
-    <input ref="search" x-model="query" type="search" :placeholder="category() === 'clipboard' ? 'Search clipboard text or source app…' : 'Search apps, files, and commands…'" autocomplete="off" spellcheck="false" role="combobox" :aria-label="category() === 'clipboard' ? 'Search clipboard history' : 'Search applications and commands'" aria-autocomplete="list" aria-controls="result-list" :aria-expanded="results().length > 0" :aria-activedescendant="active() ? 'result-' + selected() : null" @mousedown.stop="">
+    <input ref="search" x-model="query" type="search" :placeholder="searchPlaceholder()" autocomplete="off" spellcheck="false" role="combobox" :aria-label="category() === 'clipboard' ? 'Search clipboard history' : 'Search applications and commands'" aria-autocomplete="list" aria-controls="result-list" :aria-expanded="results().length > 0" :aria-activedescendant="active() ? 'result-' + selected() : null" @mousedown.stop="">
     <button :if="query().length > 0" type="button" class="search-clear" tabindex="-1" @mousedown.stop="" @click="clearQuery()" title="Clear search (Command Backspace)" aria-label="Clear search">&times;</button>
     <nav class="palette-actions" aria-label="Palette actions" @mousedown.stop="">
       <button :if="currentMode()" type="button" class="mode-badge" @click="chooseCategory('all')" :title="currentMode().title" :aria-label="'Leave ' + currentMode().title + ' (Escape)'"><span class="mode-title">{{ currentMode().title }}</span><span aria-hidden="true">&times;</span></button>
@@ -2185,7 +2274,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().currency" @change="saveSearch({ currency: $event.target.checked })"> Convert currencies</label>
         <p class="help">Downloads the European Central Bank's reference rates about once a day from api.frankfurter.dev. The request carries no search text. Off until you turn it on. Units and temperatures always work offline.</p>
         <label class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().paste" @change="saveSearch({ paste: $event.target.checked })"> Paste snippets into the app you were using</label>
-        <p class="help">Snippets are always copied. This also types Command V into the previous app, which needs the Accessibility permission. Snippets can use {date}, {time}, {datetime}, {weekday}, {year}, {uuid} and {clipboard}.</p>
+        <p class="help">Snippets are always copied. This also types Command V into the previous app, which needs the Accessibility permission. Snippets can use {date}, {time}, {datetime}, {weekday}, {month}, {day}, {year}, {iso}, {timestamp}, {uuid} and {clipboard}.</p>
         <h2 class="mt-5">Bookmarks</h2>
         <p class="help">Search the bookmarks you have already saved. Scout reads each chosen browser's bookmark file and never writes to it. Every profile of that browser is included. Off until you choose one.</p>
         <div class="bookmark-browsers">
@@ -2301,9 +2390,10 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <label for="command-title">Name</label>
       <input ref="commandTitle" id="command-title" x-model="title" required maxlength="120" placeholder="Something you use every day">
       <label for="command-content">{{ kind() === 'quicklink' ? 'URL' : 'Text to copy' }}</label>
-      <textarea id="command-content" x-model="content" required maxlength="20000" rows="3" :placeholder="kind() === 'quicklink' ? 'https://example.com/search?q={query}' : 'Your reusable text'"></textarea>
+      <textarea ref="commandContent" id="command-content" x-model="content" required maxlength="20000" rows="3" :placeholder="kind() === 'quicklink' ? 'https://example.com/search?q={query}' : 'Your reusable text'"></textarea>
       <p class="help">{{ kind() === 'quicklink' ? 'Use {query} in the URL to include your search text.' : 'Snippets copy to your clipboard. Click a placeholder to insert it.' }}</p>
       <p :if="quicklinkPreview()" class="help quicklink-preview">Preview: {{ quicklinkPreview() }}</p>
+      <p :if="snippetPreview()" class="help quicklink-preview">Preview: {{ snippetPreview() }}</p>
       <div :if="kind() === 'snippet'" class="placeholder-chips" role="group" aria-label="Snippet placeholders">
         <button :for="(token, index) in snippetPlaceholders" :key="token" type="button" class="placeholder-chip" @click="insertPlaceholder(token)">{{ '{' + token + '}' }}</button>
       </div>
@@ -2318,7 +2408,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       </div>
       <p :if="error()" class="error" role="alert">{{ error() }}</p>
       </div>
-<div class="dialog-footer"><button type="button" class="secondary-button" @click="closeEditor()">Cancel</button><button class="save-button" type="submit" :disabled="saving()">{{ saving() ? 'Saving...' : aliasApplication() ? 'Save aliases' : clipboardSnippet() ? 'Save snippet' : editId() === null ? 'Create command' : 'Save changes' }}</button></div>
+<div class="dialog-footer"><button type="button" class="secondary-button" @click="closeEditor()">Cancel</button><button class="save-button" type="submit" :disabled="saving()" title="Save (Command Return)">{{ saving() ? 'Saving...' : aliasApplication() ? 'Save aliases' : clipboardSnippet() ? 'Save snippet' : editId() === null ? 'Create command' : 'Save changes' }}</button></div>
     </form>
   </div>
 </main>
