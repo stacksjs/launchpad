@@ -1397,6 +1397,15 @@ async function copyCodeBlock(code) {
   try { await clipboard.writeText(code); showToast('Code copied') }
   catch (reason) { fail(reason) }
 }
+async function copyInlineCode(token) {
+  if (!token) return
+  try {
+    await clipboard.writeText(token)
+    const preview = token.length > 24 ? `${token.slice(0, 23)}…` : token
+    showToast(`Copied “${preview}”`)
+  }
+  catch (reason) { fail(reason) }
+}
 async function copyFormattedClipboardJson() {
   const formatted = clipboardFormatJson(active()?.content || '')
   if (!formatted) return
@@ -1589,14 +1598,14 @@ const paletteShortcutReference = [
   ['Open Settings', '⌘ ,'],
 ]
 const instantCommandReference = [
-  ['Math & discounts', '5! · 2(3+4) · 20% off 80 · $85 * 1.18'],
-  ['Units & heights', '5\'11" to cm · 1 Gbps to MB/s · 24 px to rem'],
-  ['World clock & TZ', 'time in tokyo · 3pm pst in london · in 30 days · week'],
-  ['Colors & Tailwind', '#0c0c0ecc · contrast #fff #000 · mix #fff #000 30% · tw 12'],
-  ['Dev references', 'http 429 · port 5432 · chmod 755 · sig 9 · ascii 65 · char 🚀'],
-  ['Network & tokens', '192.168.1.0/24 · ip 10.0.0.1 · pwgen 24 · passphrase 5 · token 32 · nanoid'],
-  ['Hashes & codecs', 'sha256 hello · crc32 hello · base64 hi · qs a=1&b=2 · hex hi · htmlencode'],
-  ['Versions & ratios', 'semver 1.2.2 · aspect 2560x1600 · pct 50 of 200 · change 80 to 100'],
+  ['Math & finance', '5! · 2(3+4) · 20% off 80 · $85 * 1.18 · compound 10000 7% 10y'],
+  ['Units & speeds', '5\'11" to cm · 1 Gbps to MB/s · dl 10 GB at 100 Mbps · bytes 1048576'],
+  ['World clock & TZ', 'time in tokyo · 3pm pst in london · in 30 days · week · @daily'],
+  ['Colors & CSS', '#0c0c0ecc · css coral · contrast #fff #000 · mix #fff #000 30% · tw 12 · clamp 16 24'],
+  ['Dev references', 'http 429 · port 5432 · mime .svg · chmod 755 · sig 9 · ascii 65 · char 🚀'],
+  ['Network & IDs', '192.168.1.0/24 · ip 10.0.0.1 · ulid · uuid · nanoid · pwgen 24 · passphrase 5 · token 32'],
+  ['Hashes & codecs', 'sha256 hello · crc32 hello · base64 hi · qs a=1&b=2 · hex hi · regex /\\d+/g a1 b2'],
+  ['Text & ratios', 'const/dot/path/camel · sort/unique · jsonstr · semver 1.2.2 · aspect 2560x1600 · roll 2d6'],
   ['Web !bangs', '!g · !gh · !mdn · !npm · !crates · !pypi · !hn · !px · !yt · !w · !so'],
 ]
 const currentMode = derived(() => modeById(category()))
@@ -1691,12 +1700,19 @@ async function run(item = active()) {
 async function favorite() {
   const item = active()
   if (!item || !isRankable(item.kind)) return
+  const previousMap = records()
+  const existing = previousMap[item.key]
+  const nextFavorite = !Boolean(existing?.favorite ?? item.favorite)
+  records.set({ ...previousMap, [item.key]: { ...(existing || {}), key: item.key, favorite: nextFavorite } })
+  showToast(nextFavorite ? 'Added to favorites' : 'Removed from favorites')
   try {
     const saved = await api('ranking', 'POST', { key: item.key, action: 'favorite' })
     records.set({ ...records(), [item.key]: { ...saved, lastUsed: saved.lastUsed ?? saved.last_used } })
-    showToast(saved?.favorite ? 'Added to favorites' : 'Removed from favorites')
   }
-  catch (reason) { fail(reason) }
+  catch (reason) {
+    records.set(previousMap)
+    fail(reason)
+  }
 }
 
 function newCommand() {
@@ -2093,13 +2109,13 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       </nav>
       <div :for="(block, index) in detailPage().blocks" :key="index" :id="'detail-block-' + index">
         <h2 :if="block.kind === 'heading'" :class="'detail-heading detail-h' + block.level">{{ block.text }}</h2>
-        <p :if="block.kind === 'paragraph'" class="detail-paragraph"><span :for="(span, sIndex) in parseInline(block.text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><em :if="span.kind === 'italic'">{{ span.text }}</em><del :if="span.kind === 'strike'">{{ span.text }}</del><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><button :if="span.kind === 'link'" type="button" class="detail-link" @click="openLink(span.url, 'detail')">{{ span.text }}</button><span :if="span.kind === 'text'">{{ span.text }}</span></span></p>
+        <p :if="block.kind === 'paragraph'" class="detail-paragraph"><span :for="(span, sIndex) in parseInline(block.text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><em :if="span.kind === 'italic'">{{ span.text }}</em><del :if="span.kind === 'strike'">{{ span.text }}</del><code :if="span.kind === 'code'" class="detail-inline-code" title="Click to copy" @click="copyInlineCode(span.text)">{{ span.text }}</code><button :if="span.kind === 'link'" type="button" class="detail-link" @click="openLink(span.url, 'detail')">{{ span.text }}</button><span :if="span.kind === 'text'">{{ span.text }}</span></span></p>
         <div :if="block.kind === 'code'" class="detail-code-wrap"><div class="detail-code-bar"><span>{{ block.language || 'code' }}</span><button type="button" class="text-action" @click="copyCodeBlock(block.text)">Copy</button></div><pre class="detail-code">{{ block.text }}</pre></div>
-        <blockquote :if="block.kind === 'quote'" class="detail-quote"><span :for="(span, sIndex) in parseInline(block.text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><em :if="span.kind === 'italic'">{{ span.text }}</em><del :if="span.kind === 'strike'">{{ span.text }}</del><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><button :if="span.kind === 'link'" type="button" class="detail-link" @click="openLink(span.url, 'detail')">{{ span.text }}</button><span :if="span.kind === 'text'">{{ span.text }}</span></span></blockquote>
+        <blockquote :if="block.kind === 'quote'" class="detail-quote"><span :for="(span, sIndex) in parseInline(block.text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><em :if="span.kind === 'italic'">{{ span.text }}</em><del :if="span.kind === 'strike'">{{ span.text }}</del><code :if="span.kind === 'code'" class="detail-inline-code" title="Click to copy" @click="copyInlineCode(span.text)">{{ span.text }}</code><button :if="span.kind === 'link'" type="button" class="detail-link" @click="openLink(span.url, 'detail')">{{ span.text }}</button><span :if="span.kind === 'text'">{{ span.text }}</span></span></blockquote>
         <hr :if="block.kind === 'rule'" class="detail-rule" />
         <img :if="block.kind === 'image'" class="detail-image" :src="block.url" :alt="block.alt" loading="lazy" referrerpolicy="no-referrer" />
-        <ul :if="block.kind === 'list' && !block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position"><span :if="parseTaskItem(item).checked !== null" class="detail-task" aria-hidden="true">{{ parseTaskItem(item).checked ? '☑ ' : '☐ ' }}</span><span :for="(span, sIndex) in parseInline(parseTaskItem(item).text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><em :if="span.kind === 'italic'">{{ span.text }}</em><del :if="span.kind === 'strike'">{{ span.text }}</del><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><button :if="span.kind === 'link'" type="button" class="detail-link" @click="openLink(span.url, 'detail')">{{ span.text }}</button><span :if="span.kind === 'text'">{{ span.text }}</span></span></li></ul>
-        <ol :if="block.kind === 'list' && block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position"><span :for="(span, sIndex) in parseInline(item)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><em :if="span.kind === 'italic'">{{ span.text }}</em><del :if="span.kind === 'strike'">{{ span.text }}</del><code :if="span.kind === 'code'" class="detail-inline-code">{{ span.text }}</code><button :if="span.kind === 'link'" type="button" class="detail-link" @click="openLink(span.url, 'detail')">{{ span.text }}</button><span :if="span.kind === 'text'">{{ span.text }}</span></span></li></ol>
+        <ul :if="block.kind === 'list' && !block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position"><span :if="parseTaskItem(item).checked !== null" class="detail-task" aria-hidden="true">{{ parseTaskItem(item).checked ? '☑ ' : '☐ ' }}</span><span :for="(span, sIndex) in parseInline(parseTaskItem(item).text)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><em :if="span.kind === 'italic'">{{ span.text }}</em><del :if="span.kind === 'strike'">{{ span.text }}</del><code :if="span.kind === 'code'" class="detail-inline-code" title="Click to copy" @click="copyInlineCode(span.text)">{{ span.text }}</code><button :if="span.kind === 'link'" type="button" class="detail-link" @click="openLink(span.url, 'detail')">{{ span.text }}</button><span :if="span.kind === 'text'">{{ span.text }}</span></span></li></ul>
+        <ol :if="block.kind === 'list' && block.ordered" class="detail-list"><li :for="(item, position) in block.items" :key="position"><span :for="(span, sIndex) in parseInline(item)" :key="sIndex"><strong :if="span.kind === 'bold'">{{ span.text }}</strong><em :if="span.kind === 'italic'">{{ span.text }}</em><del :if="span.kind === 'strike'">{{ span.text }}</del><code :if="span.kind === 'code'" class="detail-inline-code" title="Click to copy" @click="copyInlineCode(span.text)">{{ span.text }}</code><button :if="span.kind === 'link'" type="button" class="detail-link" @click="openLink(span.url, 'detail')">{{ span.text }}</button><span :if="span.kind === 'text'">{{ span.text }}</span></span></li></ol>
       </div>
     </article>
     <span class="detail-hint">Enter to copy · Escape to close</span>
@@ -2799,7 +2815,8 @@ header input:focus-visible { outline: none; }
 .detail-outline { display: flex; flex-wrap: wrap; gap: 6px; height: auto; margin: 0 0 12px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
 .detail-outline-item { padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--selected) 68%, transparent); color: var(--muted); font-size: 11px; }
 .detail-outline-item:hover { border-color: var(--selected-border); color: var(--ink); }
-.detail-inline-code { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: color-mix(in srgb, var(--field) 82%, transparent); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.detail-inline-code { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: color-mix(in srgb, var(--field) 82%, transparent); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; }
+.detail-inline-code:hover { border-color: var(--selected-border); background: var(--selected); }
 .detail-link { padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font-weight: 500; }
 .detail-link:hover { opacity: .8; }
 .detail-task { color: var(--muted); }
