@@ -95,6 +95,11 @@ test('word prefixes and compact app abbreviations still work', () => {
   expect(rankResults(apps, 'sst').map(item => item.title)).toEqual(['System Settings'])
   expect(rankResults(apps, 'vs code').map(item => item.title)).toEqual(['Visual Studio Code'])
   expect(rankResults(apps, 'git hub').map(item => item.title)).toEqual(['GitHub Desktop'])
+  const camelApps = ['TablePlus', 'BugHQ', 'OrbStack', 'QuickTime Player'].map(title => ({ key: title, title, kind: 'application', content: title, subtitle: 'Application' }))
+  expect(rankResults(camelApps, 'tp')[0]?.title).toBe('TablePlus')
+  expect(rankResults(camelApps, 'bh')[0]?.title).toBe('BugHQ')
+  expect(rankResults(camelApps, 'os')[0]?.title).toBe('OrbStack')
+  expect(rankResults(camelApps, 'qtp')[0]?.title).toBe('QuickTime Player')
 })
 
 test('prepared search keeps ranking, Unicode identities, quicklink arguments and SDK candidate boundaries', () => {

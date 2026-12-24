@@ -34,12 +34,19 @@ export interface Result {
 const titleCollator = new Intl.Collator()
 const nonAscii = /[^\x00-\x7F]/
 const splitWords = (value: string) => value.split(/[^\p{L}\p{N}+#]+/u).filter(Boolean)
+function splitCamel(value: string): string {
+  return value
+    .replace(/([\p{Ll}\p{N}])([\p{Lu}])/gu, '$1 $2')
+    .replace(/([\p{Lu}]+)([\p{Lu}][\p{Ll}])/gu, '$1 $2')
+}
+
 function prepareField(value: string) {
   const text = normalizeSearchText(value)
-  const parts = text.split(/[\s._/-]+/).filter(Boolean)
+  const camel = normalizeSearchText(splitCamel(value))
+  const parts = camel.split(/[\s._/-]+/).filter(Boolean)
   let initials = ''
   for (let index = 0; index < parts.length; index++) initials += parts[index]![0] || ''
-  return { text, compact: text.replace(/[\s._-]+/gu, ''), parts, tokens: splitWords(text), initials }
+  return { text, compact: text.replace(/[\s._-]+/gu, ''), parts, tokens: splitWords(camel), initials }
 }
 type SearchField = ReturnType<typeof prepareField>
 
@@ -76,10 +83,11 @@ export function createResultSearch(items: readonly Result[]) {
       const seen = new Set<string>()
       aliases = []
       for (let index = 0; index < rawAliases.length; index++) {
-        const folded = normalizeSearchText(rawAliases[index]!)
+        const raw = rawAliases[index]!
+        const folded = normalizeSearchText(raw)
         if (!folded || seen.has(folded)) continue
         seen.add(folded)
-        aliases.push(prepareField(folded))
+        aliases.push(prepareField(raw))
       }
     }
     return {
