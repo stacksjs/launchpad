@@ -189,8 +189,16 @@ export function detailOutline(blocks: readonly DetailBlock[]): { index: number, 
  */
 export function detailFor(result: Pick<Result, 'kind' | 'title' | 'subtitle' | 'content'> | undefined): Detail | null {
   if (!result) return null
-  if (result.kind !== 'clipboard' && result.kind !== 'snippet') return null
   const text = (result.content ?? '').trim()
+  if (result.kind === 'calculator') {
+    if (!text.includes('\n') && text.length < 64) return null
+    const looksJson = (text.startsWith('{') && text.endsWith('}')) || (text.startsWith('[') && text.endsWith(']'))
+    const blocks: DetailBlock[] = looksJson
+      ? [{ kind: 'code', text: text.slice(0, maxDetailLength), language: 'json' }]
+      : parseDetail(text)
+    return { title: result.title, subtitle: result.subtitle, blocks }
+  }
+  if (result.kind !== 'clipboard' && result.kind !== 'snippet') return null
   if (text.length < detailMinimum) return null
   return { title: result.title, subtitle: result.subtitle, blocks: parseDetail(text) }
 }

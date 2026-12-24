@@ -77,6 +77,11 @@ test('only what the palette holds, and only when a row cannot say it', () => {
   // A file is opened by its own application rather than previewed here, and a command is not a document.
   for (const kind of ['file', 'application', 'system', 'bookmark', 'music']) expect(held(kind, long('x'))).toBeNull()
   expect(detailFor(undefined)).toBeNull()
+  // Multi-line JSON/JWT calculator outputs open as formatted code blocks in Detail view; short answers do not.
+  expect(detailFor({ kind: 'calculator', title: '24', subtitle: 'Calculator', content: '24' })).toBeNull()
+  expect(detailFor({ kind: 'calculator', title: 'JWT', subtitle: 'Decoded', content: '{\n  "sub": "42"\n}' })?.blocks).toEqual([
+    { kind: 'code', text: '{\n  "sub": "42"\n}', language: 'json' },
+  ])
 })
 
 test('inline bold and code spans are parsed into structured tokens without HTML', () => {
