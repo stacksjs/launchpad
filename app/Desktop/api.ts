@@ -69,6 +69,9 @@ if (databaseSetAside) console.warn(recoveryNotice(databaseSetAside))
 const modelApi = createNativeModelApi({ models, authorize: () => true })
 const updates = createNativeUpdateApi({ repository: 'stacksjs/launchpad', currentVersion: pkg.version })
 const automaticUpdates = createAutomaticUpdates(updates)
+// Warm up the first update check shortly after launch so Settings -> Software Update is already current on first visit.
+const updateWarmupTimer = setTimeout(() => { void automaticUpdates().catch(console.error) }, 5_000)
+updateWarmupTimer.unref()
 const updateTimer = setInterval(() => { void automaticUpdates().catch(console.error) }, 60_000)
 updateTimer.unref()
 const rankingApi = createRankingApi(modelApi)
@@ -83,6 +86,7 @@ let shuttingDown = false
 export const shutdown = async () => {
   if (shuttingDown) return
   shuttingDown = true
+  clearTimeout(updateWarmupTimer)
   clearInterval(updateTimer)
   installedApplications.close()
   try { await stopActivity() }

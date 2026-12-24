@@ -46,7 +46,12 @@ async function readBoundedText(request: Request, maxBytes: number): Promise<stri
 
 let seeded: Promise<void> | undefined
 let refreshing: Promise<PackageCatalogEntry[]> | undefined
+let cachedCatalogJson: string | null = null
+let cachedCatalogDb: unknown = null
+const jsonHeaders = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, no-store' }
 async function store(entries: readonly PackageCatalogEntry[]) {
+  cachedCatalogJson = null
+  cachedCatalogDb = null
   const unique = new Map<string, PackageCatalogEntry>()
   for (const entry of entries) {
     if (!entry || typeof entry.domain !== 'string' || !entry.domain || entry.domain.length > 255) continue
@@ -92,14 +97,19 @@ async function ensureSeeded() {
   })
   await seeded
 }
-async function catalog() {
+async function catalogJson(): Promise<string> {
   await ensureSeeded()
+  const db = getDatabase()
+  if (cachedCatalogJson !== null && cachedCatalogDb === db) return cachedCatalogJson
   const rows = await CatalogPackage.orderBy('name').limit(50000).get()
   // One damaged row must not hide the rest of the catalog; the next refresh rewrites it.
-  return rows.flatMap((row) => {
+  const entries = rows.flatMap((row) => {
     try { return [JSON.parse(row.metadata) as PackageCatalogEntry] }
     catch { return [] }
   })
+  cachedCatalogJson = JSON.stringify({ data: entries })
+  cachedCatalogDb = db
+  return cachedCatalogJson
 }
 
 /** Public catalog refreshes never send a search term. The installer stays in Pantry's own process. */
@@ -107,7 +117,7 @@ export async function pantryApi(request: Request, options: { fetch?: DesktopFetc
   const url = new URL(request.url)
   const json = (data: unknown, status = 200) => Response.json({ data }, { status, headers: noStore })
   const fail = (error: string, status: number) => Response.json({ error }, { status, headers: noStore })
-  if (url.pathname === '/api/pantry/catalog' && request.method === 'GET') return json(await catalog())
+  if (url.pathname === '/api/pantry/catalog' && request.method === 'GET') return new Response(await catalogJson(), { headers: jsonHeaders })
   if (url.pathname === '/api/pantry/catalog/refresh' && request.method === 'POST') {
     refreshing ??= (async () => {
       await ensureSeeded()

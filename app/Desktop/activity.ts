@@ -26,7 +26,14 @@ async function summary(year: number) {
   const end = Date.UTC(year + 1, 0, 1) + 15 * 3600000
   let cursor = 0
   while (true) {
-    const rows = await LauncherActivity.where('occurred_at', '>=', start).where('occurred_at', '<', end).where('id', '>', cursor).orderBy('id').limit(1000).get()
+    const rows = await LauncherActivity
+      .select('id', 'action', 'kind', 'application_name', 'occurred_at', 'timezone_offset')
+      .where('occurred_at', '>=', start)
+      .where('occurred_at', '<', end)
+      .where('id', '>', cursor)
+      .orderBy('id')
+      .limit(1000)
+      .get()
     for (const model of rows) {
       const row = toAttrs<Record<string, unknown>>(model)
       accumulator.add({ action: String(row.action), kind: String(row.kind), applicationName: String(row.applicationName ?? row.application_name ?? ''), occurredAt: Number(row.occurredAt ?? row.occurred_at), timezoneOffset: Number(row.timezoneOffset ?? row.timezone_offset) })
@@ -36,7 +43,14 @@ async function summary(year: number) {
   }
   cursor = 0
   while (true) {
-    const rows = await LauncherUsageDay.where('day', '>=', `${year}-01-01`).where('day', '<=', `${year}-12-31`).where('id', '>', cursor).orderBy('id').limit(1000).get()
+    const rows = await LauncherUsageDay
+      .select('id', 'day', 'running_ms', 'visible_ms')
+      .where('day', '>=', `${year}-01-01`)
+      .where('day', '<=', `${year}-12-31`)
+      .where('id', '>', cursor)
+      .orderBy('id')
+      .limit(1000)
+      .get()
     for (const model of rows) {
       const row = toAttrs<Record<string, unknown>>(model)
       accumulator.addTime(String(row.day), Number(row.runningMs ?? row.running_ms), Number(row.visibleMs ?? row.visible_ms))
@@ -46,7 +60,14 @@ async function summary(year: number) {
   }
   cursor = 0
   while (true) {
-    const rows = await PantryInstallation.where('finished_at', '>=', start).where('finished_at', '<', end).where('id', '>', cursor).orderBy('id').limit(1000).get()
+    const rows = await PantryInstallation
+      .select('id', 'domain', 'package_kind', 'status', 'requested_at', 'started_at', 'finished_at', 'timezone_offset')
+      .where('finished_at', '>=', start)
+      .where('finished_at', '<', end)
+      .where('id', '>', cursor)
+      .orderBy('id')
+      .limit(1000)
+      .get()
     for (const model of rows) {
       const row = toAttrs<Record<string, unknown>>(model)
       accumulator.addInstallation({ domain: String(row.domain), packageKind: String(row.packageKind ?? row.package_kind) as PantryPackageKind, status: row.status as 'succeeded' | 'failed', requestedAt: Number(row.requestedAt ?? row.requested_at), startedAt: Number(row.startedAt ?? row.started_at), finishedAt: Number(row.finishedAt ?? row.finished_at), timezoneOffset: Number(row.timezoneOffset ?? row.timezone_offset) })
@@ -198,7 +219,10 @@ export function createActivityApi(modelApi: ModelApi, clock: { now?: () => numbe
   const handle = async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url)
     // Preserve native preference CRUD while accounting for the exact opt-out boundary.
+    // Non-usage preferences (theme, appearance, search, updates, clipboard) skip double checkpoints.
     if (/^\/api\/preferences(?:\/\d+)?$/.test(url.pathname) && ['POST', 'PATCH', 'PUT'].includes(request.method)) {
+      const body = await request.clone().json().catch(() => null) as { key?: unknown } | null
+      if (body && typeof body.key === 'string' && body.key !== 'usage') return modelApi(request)
       await checkpoint()
       const response = await modelApi(request)
       await checkpoint()
