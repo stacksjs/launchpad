@@ -64,6 +64,7 @@ export function createPackageCatalogSearch(entries: readonly PackageCatalogEntry
     const requested = Number.isFinite(options.limit ?? 100) ? Math.floor(options.limit ?? 100) : 100
     const limit = Math.min(50000, Math.max(1, requested))
     const exact: PackageCatalogEntry[] = []
+    const prefix: PackageCatalogEntry[] = []
     const rest: PackageCatalogEntry[] = []
     const kind = options.kind
     for (let index = 0; index < prepared.length; index++) {
@@ -80,11 +81,11 @@ export function createPackageCatalogSearch(entries: readonly PackageCatalogEntry
         if (!matched) continue
       }
       if (normalized && item.names.includes(normalized)) exact.push(item.entry)
+      else if (normalized && item.names.some(name => name.startsWith(normalized))) prefix.push(item.entry)
       else if (rest.length < limit) rest.push(item.entry)
     }
-    if (!exact.length) return rest.length > limit ? rest.slice(0, limit) : rest
-    const remaining = limit - exact.length
-    return remaining > 0 ? exact.concat(rest.slice(0, remaining)) : exact.slice(0, limit)
+    const ordered = exact.length || prefix.length ? [...exact, ...prefix, ...rest] : rest
+    return ordered.length > limit ? ordered.slice(0, limit) : ordered
   }
 }
 export function installedCatalog(catalog: readonly PackageCatalogEntry[], installed: DesktopInstalledPackage[]): PackageCatalogEntry[] {

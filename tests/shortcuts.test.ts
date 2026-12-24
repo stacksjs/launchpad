@@ -56,6 +56,9 @@ test('the app\'s own keys cannot be taken', () => {
   expect(shortcutError('shift+cmd+v')).toContain("Scout's own")
   // Large type is one of them, so a command shortcut cannot shadow it.
   expect(shortcutError('Cmd+L')).toContain("Scout's own")
+  expect(shortcutError('Cmd+/')).toContain("Scout's own")
+  expect(shortcutError('Cmd+1')).toContain("Scout's own")
+  expect(shortcutError('Alt+Return')).toContain("Scout's own")
 })
 
 test('two commands cannot share a shortcut, but a command keeps its own', () => {

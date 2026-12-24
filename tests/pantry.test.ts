@@ -65,6 +65,12 @@ test('literal Pantry descriptions survive when the package name also has a fuzzy
   const candidates = createPackageCatalogSearch(catalog)('json', { limit: 50000 })
   const results = rankResults(pantryResults(candidates, [], [], 'all', true), 'json', 'pantry')
   expect(results.some(item => item.title === 'jansson')).toBe(true)
+  // Prefix name matches rank ahead of description-only matches when capped.
+  const synthetic: PackageCatalogEntry[] = [
+    { domain: 'aaa.example', name: 'aaa-tool', kind: 'cli', description: 'Supports bun runtime', aliases: [], programs: [], latestVersion: '1.0.0', homepageUrl: null, githubUrl: null, platforms: null, logo: null },
+    { domain: 'bunx.example', name: 'bunx-cli', kind: 'cli', description: 'Runner', aliases: [], programs: [], latestVersion: '1.0.0', homepageUrl: null, githubUrl: null, platforms: null, logo: null },
+  ]
+  expect(createPackageCatalogSearch(synthetic)('bun', { limit: 1 })[0]?.name).toBe('bunx-cli')
 })
 
 test('oversized Pantry requests are refused from their declared length', async () => {

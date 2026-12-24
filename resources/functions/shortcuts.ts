@@ -14,8 +14,9 @@ export const launcherShortcut = 'Cmd+Space'
  * letting one be assigned would quietly stop the matching key working in the palette.
  */
 export const reservedShortcuts: readonly string[] = [
-  launcherShortcut, 'Cmd+N', 'Cmd+D', 'Cmd+E', 'Cmd+G', 'Cmd+L', 'Cmd+Y', 'Cmd+,', 'Cmd+Up', 'Cmd+Delete', 'Cmd+Shift+Delete', 'Cmd+Return',
+  launcherShortcut, 'Cmd+N', 'Cmd+D', 'Cmd+E', 'Cmd+G', 'Cmd+L', 'Cmd+S', 'Cmd+Y', 'Cmd+,', 'Cmd+/', 'Cmd+Up', 'Cmd+Delete', 'Cmd+Shift+Delete', 'Cmd+Return', 'Alt+Return',
   'Cmd+Shift+C', 'Cmd+Shift+V', 'Cmd+[', 'Cmd+]',
+  'Cmd+1', 'Cmd+2', 'Cmd+3', 'Cmd+4', 'Cmd+5', 'Cmd+6', 'Cmd+7', 'Cmd+8', 'Cmd+9',
 ]
 
 const modifierAliases: Record<string, ShortcutModifier> = {
