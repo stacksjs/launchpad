@@ -99,6 +99,35 @@ const categories: readonly Category[] = [
     { symbol: 'mo', names: ['mo', ...plural('month')], factor: 2_629_746 },
     { symbol: 'yr', names: ['yr', 'yrs', 'y', ...plural('year')], factor: 31_557_600 },
   ] },
+  { name: 'css', units: [
+    { symbol: 'px', names: ['px', ...plural('pixel')], factor: 1 },
+    { symbol: 'rem', names: ['rem', 'rems'], factor: 16 },
+    { symbol: 'pt', names: ['csspt', ...plural('point')], factor: 96 / 72 },
+  ] },
+  { name: 'energy', units: [
+    { symbol: 'J', names: ['j', ...plural('joule')], exact: ['J'], factor: 1 },
+    { symbol: 'kJ', names: ['kj', ...plural('kilojoule')], exact: ['kJ'], factor: 1000 },
+    { symbol: 'cal', names: ['cal', ...plural('calorie')], exact: ['cal'], factor: 4.184 },
+    { symbol: 'kcal', names: ['kcal', ...plural('kilocalorie')], exact: ['kcal', 'Cal'], factor: 4184 },
+    { symbol: 'Wh', names: ['wh', ...plural('watt hour', 'watt-hour')], exact: ['Wh'], factor: 3600 },
+    { symbol: 'kWh', names: ['kwh', ...plural('kilowatt hour', 'kilowatt-hour')], exact: ['kWh'], factor: 3_600_000 },
+  ] },
+  { name: 'power', units: [
+    { symbol: 'W', names: ['w', ...plural('watt')], exact: ['W'], factor: 1 },
+    { symbol: 'kW', names: ['kw', ...plural('kilowatt')], exact: ['kW'], factor: 1000 },
+    { symbol: 'hp', names: ['hp', ...plural('horsepower')], factor: 745.699872 },
+  ] },
+  { name: 'pressure', units: [
+    { symbol: 'Pa', names: ['pa', ...plural('pascal')], exact: ['Pa'], factor: 1 },
+    { symbol: 'kPa', names: ['kpa', ...plural('kilopascal')], exact: ['kPa'], factor: 1000 },
+    { symbol: 'bar', names: ['bar', 'bars'], factor: 100_000 },
+    { symbol: 'psi', names: ['psi'], factor: 6894.757293168 },
+    { symbol: 'atm', names: ['atm', ...plural('atmosphere')], factor: 101_325 },
+  ] },
+  { name: 'angle', units: [
+    { symbol: 'deg', names: ['deg', 'degs', '°', ...plural('degree')], factor: 1 },
+    { symbol: 'rad', names: ['rad', 'rads', ...plural('radian')], factor: 180 / Math.PI },
+  ] },
 ]
 
 type Temperature = 'C' | 'F' | 'K'

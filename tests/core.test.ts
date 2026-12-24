@@ -159,3 +159,17 @@ test('calculator reads thousands separators but rejects malformed commas', () =>
   expect(calculate('1234,567 + 1')).toBeNull()
   expect(calculate('0.123,456 + 1')).toBeNull()
 })
+
+test('calculator supports natural percentages, safe math functions, constants and modulo', () => {
+  expect(calculate('15% of 200')).toBe('30')
+  expect(calculate('200 + 15%')).toBe('230')
+  expect(calculate('200 - 25%')).toBe('150')
+  expect(calculate('sqrt(144)')).toBe('12')
+  expect(calculate('abs(-42) + round(3.6)')).toBe('46')
+  expect(calculate('floor(3.9) + ceil(2.1)')).toBe('6')
+  expect(calculate('17 mod 5')).toBe('2')
+  expect(calculate('log(1000)')).toBe('3')
+  expect(Number(calculate('pi'))).toBeCloseTo(Math.PI, 8)
+  expect(calculate('sqrt(144')).toBeNull()
+  expect(calculate('alert(1)')).toBeNull()
+})
