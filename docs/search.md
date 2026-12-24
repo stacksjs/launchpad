@@ -78,16 +78,17 @@ A manifest is strictly validated and cannot run code, reach the network or read 
 and `{clipboard}` are filled in when a snippet is used. `{{date}}` stays literal. The
 clipboard is read only if the snippet asks for it.
 
-**Browsing folders.** The Files tab opens on your home folder rather than on nothing. Return steps into
-a folder, Command Up steps out, and stepping out of your home folder returns to searching. While a
-folder is open, typing narrows that listing rather than starting a search. Hidden items are skipped,
-folders sort before files, and a listing is capped at 1000 entries. Browsing never leaves your home
-folder: a path is checked before it is opened.
+**Browsing and acting on files.** The Files tab opens on your home folder rather than on nothing,
+and also browses any folders you granted in Settings > Search. Return steps into a folder,
+Command Up steps out, and stepping out of a root folder returns to searching. While a folder is
+open, typing narrows that listing rather than starting a search. Hidden items are skipped,
+folders sort before files, and a listing is capped at 1000 entries.
 
-Previewing with Quick Look, and moving, copying or trashing a file, are not included. The Craft bridge
-exposes no Quick Look, and its only delete is permanent, with no move to the Trash. A launcher that
-permanently erases a file where someone expected it to be recoverable is worse than one that does not
-offer to delete at all, so neither is built on what is available today.
+Press **Command Y** on any file to preview it with macOS Quick Look without leaving the palette,
+or press **Command K** to open File Actions: **Rename**, **Duplicate**, **Move to Folder**,
+**Copy to Folder**, **Open With** (any installed application), and **Move to Trash** (which asks
+for confirmation first and moves the item safely to macOS Trash via `NSFileManager`, never
+permanently erasing it). All file actions are bounded to your home folder and granted search folders.
 
 **Modes.** The palette opens on everything at once. To narrow it, search for the mode by name —
 `clipboard`, `emoji`, `windows`, `people`, `calendar`, `music`, `packages` — and press Return. A chip

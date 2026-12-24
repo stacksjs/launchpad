@@ -1,4 +1,4 @@
-import { app, appleScript, clipboard, fs, globalShortcuts, nativeWindow, nativeTray, nativeAutoLaunch, permissions, requestFolderAccess, revokeFolderAccess, serviceMenu, shell, showOpenDialog, showSaveDialog, windowEvents, menu, standardMenus } from '@stacksjs/desktop/browser'
+import { app, appleScript, clipboard, fs, globalShortcuts, nativeWindow, nativeTray, nativeAutoLaunch, permissions, quickLook, requestFolderAccess, revokeFolderAccess, serviceMenu, shell, showOpenDialog, showSaveDialog, windowEvents, menu, standardMenus } from '@stacksjs/desktop/browser'
 import { launcherDiagnostics, launcherTrayMenu, supportLinks } from './tray-menu'
 import { createExecutor } from './execution'
 import { createApplicationIconLoader } from './application-icons'
@@ -280,6 +280,17 @@ export const sources = createSources({
 })
 
 export const revealInFinder = (path: string) => shell.showInFinder(path)
+
+/** Preview a file using macOS Quick Look without leaving the palette. */
+export function previewWithQuickLook(path: string, title?: string): boolean {
+  if (!quickLook.available) throw new Error('Quick Look preview is unavailable in this build.')
+  return quickLook.toggle([{ id: path, path, title }])
+}
+
+export async function chooseDestinationFolder(title = 'Choose Destination Folder'): Promise<string> {
+  const result = await showOpenDialog({ title, buttonLabel: 'Choose', canChooseFiles: false, canChooseDirectories: true, canCreateDirectories: true })
+  return result.canceled ? '' : result.filePaths[0] ?? ''
+}
 
 /**
  * Asking for a file or a folder through the system's own dialog.

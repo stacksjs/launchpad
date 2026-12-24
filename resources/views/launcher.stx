@@ -18,7 +18,7 @@ import { scoutMark } from '../functions/scout-brand'
 import { suggestedResults } from '../functions/suggestions'
 import { iconPrefetchPaths, createIconPrefetcher, decodeApplicationIcon } from '../functions/application-icons'
 import { calculate } from '../functions/calculator'
-import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder, grantSearchFolder, revokeSearchFolder } from '../functions/native'
+import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, previewWithQuickLook, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder, chooseDestinationFolder, grantSearchFolder, revokeSearchFolder } from '../functions/native'
 import { bookmarkBrowsers, bookmarkResults } from '../functions/bookmarks'
 import { selectionActions } from '../functions/selection'
 import type { Selection } from '../functions/selection'
@@ -79,6 +79,16 @@ let pollingJob = false
 const searchSettings = state(defaultSearchSettings)
 const searchFolders = state<SearchFolderRecord[]>([])
 const searchFoldersBusy = state(false)
+const fileActionTarget = state<Result | null>(null)
+const fileActionBusy = state(false)
+const fileRenameDraft = state('')
+const openWithQuery = state('')
+const openWithApps = derived(() => {
+  const q = openWithQuery().trim().toLocaleLowerCase()
+  return items()
+    .filter(item => item.kind === 'application' && (!q || item.title.toLocaleLowerCase().includes(q)))
+    .slice(0, 12)
+})
 const fileItems = state<Result[]>([])
 const windowItems = state<Result[]>([])
 const contactItems = state<Result[]>([])
@@ -1622,31 +1632,92 @@ function cycleCategory(step) { chooseCategory(nextCategory(category(), step)) }
  * Browsing never leaves the home directory, so a path from a result is checked before it is opened rather than
  * trusted. A folder that cannot be read lists as empty, which reads as an empty folder and not as a broken tab.
  */
+function allowedBrowseRoots(): string[] {
+  const roots: string[] = []
+  if (homePath()) roots.push(homePath())
+  for (const folder of searchFolders()) if (folder.enabled && folder.accessStatus === 'active') roots.push(folder.path)
+  return roots
+}
 async function openFolder(path) {
   const home = homePath()
-  if (!home || !isWithin(path, home)) return
+  const roots = allowedBrowseRoots()
+  if (!roots.some(root => isWithin(path, root))) return
   const epoch = ++browseEpoch
   const entries = await readDirectory(path)
   if (epoch !== browseEpoch || category() !== 'file') return
   batch(() => {
     browsePath.set(normalizePath(path))
-    fileItems.set(browseResults(entries, home))
+    fileItems.set(browseResults(entries, home || roots[0]!))
     sourceNote.set(entries.length ? '' : 'This folder is empty.')
     query.set('')
     selected.set(0)
   })
   void nextTick(() => search.current?.focus())
 }
-/** Stepping up from the home directory leaves browsing rather than walking into the system. */
+/** Stepping up from a root folder leaves browsing rather than walking into the system. */
 function leaveFolder() {
-  const current = browsePath()
+  const current = normalizePath(browsePath())
   if (!current) return
-  if (normalizePath(current) === normalizePath(homePath())) { stopBrowsing(); return }
-  void openFolder(parentPath(current))
+  const roots = allowedBrowseRoots().map(normalizePath)
+  if (roots.includes(current)) { stopBrowsing(); return }
+  const parent = parentPath(current)
+  if (!roots.some(root => isWithin(parent, root))) { stopBrowsing(); return }
+  void openFolder(parent)
 }
 function stopBrowsing() {
   browseEpoch++
   batch(() => { browsePath.set(''); fileItems.set([]); selected.set(0); sourceNote.set('Type part of a file name.') })
+}
+function previewActiveFile() {
+  const item = fileActionTarget() || active()
+  if (!item || item.kind !== 'file') return
+  try { previewWithQuickLook(item.content, item.title) }
+  catch (reason) { fail(reason) }
+}
+function openFileActions() {
+  const item = active()
+  if (!item || item.kind !== 'file') return
+  clearError()
+  fileRenameDraft.set(item.title)
+  openWithQuery.set('')
+  fileActionTarget.set(item)
+}
+function closeFileActions() {
+  fileActionTarget.set(null)
+  fileRenameDraft.set('')
+  openWithQuery.set('')
+  void nextTick(() => search.current?.focus())
+}
+async function refreshFilesAfterAction() {
+  if (browsePath()) await openFolder(browsePath())
+  else if (query().trim().length >= fileTabMinimum) void loadFiles(query().trim())
+}
+async function runFileAction(action: 'rename' | 'duplicate' | 'move' | 'copy' | 'trash' | 'open-with', extra: Record<string, unknown> = {}) {
+  const target = fileActionTarget()
+  if (!target || fileActionBusy()) return
+  fileActionBusy.set(true)
+  clearError()
+  try {
+    if (action === 'trash') {
+      const ok = await stxConfirm(`Move "${target.title}" to Trash?`, { title: 'Move to Trash', type: 'warning', confirmText: 'Move to Trash' })
+      if (!ok) return
+      extra.confirmed = true
+    }
+    if (action === 'move' || action === 'copy') {
+      const dest = await chooseDestinationFolder(action === 'move' ? `Move "${target.title}" to Folder` : `Copy "${target.title}" to Folder`)
+      if (!dest) return
+      extra.destinationDir = dest
+    }
+    await api('file-actions', 'POST', { action, path: target.content, ...extra })
+    track('command_executed', { kind: 'file' }, 0)
+    const label = action === 'rename' ? 'Renamed' : action === 'duplicate' ? 'Duplicated' : action === 'move' ? 'Moved' : action === 'copy' ? 'Copied' : action === 'trash' ? 'Moved to Trash' : 'Opened'
+    showToast(`${label} “${target.title}”`)
+    closeFileActions()
+    if (action === 'open-with') await dismissLauncher()
+    else await refreshFilesAfterAction()
+  }
+  catch (reason) { fail(reason) }
+  finally { fileActionBusy.set(false) }
 }
 /** Sized against the window it fills, so it is measured again when the window changes rather than fixed on opening. */
 function measureLargeType() {
@@ -2058,6 +2129,7 @@ function key(event) {
   if (event.key === 'Escape') {
     event.preventDefault()
     commandHeld.set(false)
+    if (fileActionTarget()) { closeFileActions(); return }
     if (packageDetail()) { closePackage(); return }
     if (editor()) { closeEditor(); return }
     if (settings()) {
@@ -2076,7 +2148,7 @@ function key(event) {
   if (event.metaKey && event.key === ',') { event.preventDefault(); if (settings()) closeSettings(); else openSettings(); return }
   if (event.metaKey && event.key === '/') { event.preventDefault(); chooseSettings('shortcuts'); openSettings(); return }
   if (editor() && event.metaKey && event.key === 'Enter') { event.preventDefault(); void saveCommand(); return }
-  if (settings() || packageDetail() || editor()) return
+  if (settings() || packageDetail() || editor() || fileActionTarget()) return
   if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.target === search.current && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
     event.preventDefault()
     recallQueryHistory(event.key === 'ArrowUp' ? -1 : 1)
@@ -2124,7 +2196,8 @@ function key(event) {
     if (event.key === 'ArrowRight' && active()?.kind === 'file' && active()?.directory) { event.preventDefault(); void openFolder(active().content); return }
   }
   if (event.metaKey && event.key.toLowerCase() === 'l') { event.preventDefault(); showLargeType(); return }
-  if (event.metaKey && event.key.toLowerCase() === 'y') { event.preventDefault(); showDetail(); return }
+  if (event.metaKey && event.key.toLowerCase() === 'y') { event.preventDefault(); if (active()?.kind === 'file') previewActiveFile(); else showDetail(); return }
+  if (event.metaKey && event.key.toLowerCase() === 'k' && active()?.kind === 'file') { event.preventDefault(); openFileActions(); return }
   if (event.metaKey && event.key.toLowerCase() === 'g') { event.preventDefault(); chooseCategory('github'); return }
   if (event.metaKey && event.key.toLowerCase() === 's' && category() === 'clipboard') { event.preventDefault(); saveAsSnippet(); return }
   if (event.metaKey && event.shiftKey && event.key.toLowerCase() === 'v') { event.preventDefault(); chooseCategory('clipboard'); return }
@@ -2408,6 +2481,8 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <button :if="active()?.id && ['quicklink', 'snippet'].includes(active()?.kind)" type="button" class="footer-action" @click="editCommand()">Edit <kbd>⌘ E</kbd></button>
       <button :if="active()?.id && ['quicklink', 'snippet', 'clipboard'].includes(active()?.kind)" type="button" class="danger footer-action" @click="remove()" title="Delete selected item (Shift Command Backspace)" aria-label="Delete selected saved item">Delete <kbd>⇧⌘ ⌫</kbd></button>
       <button :if="hasDetail()" type="button" class="footer-action" @click="showDetail()" aria-label="Show the full text">Full text <kbd>⌘ Y</kbd></button>
+      <button :if="active()?.kind === 'file'" type="button" class="footer-action" @click="previewActiveFile()" aria-label="Quick Look preview">Quick Look <kbd>⌘ Y</kbd></button>
+      <button :if="active()?.kind === 'file'" type="button" class="footer-action" @click="openFileActions()" aria-label="File actions">Actions <kbd>⌘ K</kbd></button>
       <button :if="secondary().reveal" type="button" class="footer-action" @click="revealActive()" aria-label="Reveal in Finder">Reveal <kbd>⌘ ↵</kbd></button>
       <button :if="secondary().copy" type="button" class="footer-action" @click="copySecondary()" :aria-label="active()?.kind === 'file' ? 'Copy path' : ['bookmark', 'github'].includes(active()?.kind) ? 'Copy URL' : 'Copy contact detail'">{{ active()?.kind === 'file' ? 'Copy path' : ['bookmark', 'github'].includes(active()?.kind) ? 'Copy URL' : 'Copy' }} <kbd>⇧⌘ C</kbd></button>
       <span class="footer-divider" aria-hidden="true"></span>
@@ -2720,6 +2795,42 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     <div class="dialog-footer"><span class="help">Saved on this Mac</span><button type="button" class="secondary-button" @click="closeSettings()">Done</button></div>
   </div>
 
+  <div :if="fileActionTarget()" class="editor" role="dialog" aria-modal="true" aria-label="File actions">
+    <div class="dialog-header" @mousedown="nativeWindow.startDrag()">
+      <h1>{{ fileActionTarget().title }}</h1>
+      <button type="button" class="escape" @mousedown.stop="" @click="closeFileActions()" aria-label="Close file actions">esc</button>
+    </div>
+    <div class="dialog-body">
+      <p class="help">{{ fileActionTarget().content }}</p>
+      <div class="button-row">
+        <button type="button" class="secondary-button" @click="previewActiveFile()" :disabled="fileActionBusy()">Quick Look</button>
+        <button type="button" class="secondary-button" @click="runFileAction('duplicate')" :disabled="fileActionBusy()">Duplicate</button>
+        <button type="button" class="secondary-button" @click="runFileAction('copy')" :disabled="fileActionBusy()">Copy to folder...</button>
+        <button type="button" class="secondary-button" @click="runFileAction('move')" :disabled="fileActionBusy()">Move to folder...</button>
+        <button type="button" class="danger-button" @click="runFileAction('trash')" :disabled="fileActionBusy()">Move to Trash</button>
+      </div>
+      <form class="mt-4" @submit.prevent="runFileAction('rename', { newName: fileRenameDraft() })">
+        <label for="file-rename-input">Rename</label>
+        <div class="flex gap-2 items-center">
+          <input id="file-rename-input" type="text" x-model="fileRenameDraft" spellcheck="false" autocomplete="off">
+          <button type="submit" class="save-button" :disabled="fileActionBusy() || !fileRenameDraft().trim() || fileRenameDraft().trim() === fileActionTarget().title">Rename</button>
+        </div>
+      </form>
+      <div class="mt-4">
+        <label for="open-with-filter">Open with application</label>
+        <input id="open-with-filter" type="text" x-model="openWithQuery" placeholder="Filter installed apps…" spellcheck="false" autocomplete="off">
+        <div class="mt-2 open-with-list">
+          <button :for="appItem in openWithApps()" :key="appItem.key" type="button" class="text-action" @click="runFileAction('open-with', { applicationPath: appItem.content })" :disabled="fileActionBusy()">{{ appItem.title }}</button>
+        </div>
+      </div>
+      <p :if="error()" class="error" role="alert">{{ error() }}</p>
+    </div>
+    <div class="dialog-footer">
+      <span class="help">Bounded to home and granted folders</span>
+      <button type="button" class="secondary-button" @click="closeFileActions()">Done</button>
+    </div>
+  </div>
+
   <div :if="packageDetail()" class="editor" role="dialog" aria-modal="true" aria-label="Pantry package details">
     <div class="dialog-header" @mousedown="nativeWindow.startDrag()"><h1>{{ packageDetail().title }}</h1><button type="button" class="escape" @mousedown.stop="" @click="closePackage()" aria-label="Close package details">esc</button></div>
     <div class="dialog-body">
@@ -3011,6 +3122,7 @@ header input:focus-visible { outline: none; }
 .year-review-box { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
 .year-review-preview { border-radius: 12px; overflow: hidden; border: 1px solid var(--border); background: var(--field); }
 .year-review-card { display: block; width: 100%; height: auto; }
+.open-with-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .theme-type { display: flex; gap: 12px; }
 .theme-type > div:first-child { flex: 1; }
 .theme-type > div:last-child { width: 88px; }
