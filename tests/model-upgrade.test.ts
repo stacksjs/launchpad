@@ -8,6 +8,7 @@ import AppPreference from '../app/Models/AppPreference'
 import CatalogPackage from '../app/Models/CatalogPackage'
 import ClipboardEntry from '../app/Models/ClipboardEntry'
 import Command from '../app/Models/Command'
+import CompanionDevice from '../app/Models/CompanionDevice'
 import ExchangeRate from '../app/Models/ExchangeRate'
 import Extension from '../app/Models/Extension'
 import LaunchRecord from '../app/Models/LaunchRecord'
@@ -21,7 +22,7 @@ import Workflow from '../app/Models/Workflow'
 
 // The models every earlier release shipped. Newer releases add tables; they never change or remove these.
 const previous = { Command, LaunchRecord, ClipboardEntry, AppPreference, LauncherActivity, LauncherUsageDay, UsageRecordingPeriod, PantryInstallation, CatalogPackage }
-const current = { ...previous, ExchangeRate, Extension, SearchFolder, Theme, Workflow }
+const current = { ...previous, CompanionDevice, ExchangeRate, Extension, SearchFolder, Theme, Workflow }
 
 test('a database from the previous release upgrades in place and keeps every row', async () => {
   const root = mkdtempSync(join(tmpdir(), 'launchpad-upgrade-'))

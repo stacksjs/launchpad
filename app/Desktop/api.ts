@@ -17,6 +17,7 @@ import { createFolderIndexer, createSearchFoldersApi } from './search-folders'
 import { createFileActionsApi } from './file-actions'
 import { createShellCommandsApi } from './shell-commands'
 import { createSnippetExpander } from './snippet-expander'
+import { createCompanionBridge } from './companion'
 import { createDictionaryApi } from './dictionary'
 import { createYearReviewImageApi } from './clipboard-image'
 import { createPasswordsApi } from './passwords'
@@ -94,11 +95,15 @@ const fileActionsApi = createFileActionsApi({
 })
 const shellCommandsApi = createShellCommandsApi()
 const snippetExpander = createSnippetExpander()
+const companionBridge = createCompanionBridge()
 const filesApi = createFilesApi(createFileSearch(), {
   indexedSearch: (query, limit) => folderIndexer.search(query, limit),
   folderStats: () => folderIndexer.stats(),
 })
-const folderWarmupTimer = setTimeout(() => { void folderIndexer.reindex().catch(console.error) }, 1500)
+const folderWarmupTimer = setTimeout(() => {
+  void folderIndexer.reindex().catch(console.error)
+  void companionBridge.syncServer().catch(console.error)
+}, 1500)
 folderWarmupTimer.unref()
 const dictionaryApi = createDictionaryApi()
 const yearReviewImageApi = createYearReviewImageApi()
@@ -117,6 +122,7 @@ export const shutdown = async () => {
   clearInterval(updateTimer)
   folderIndexer.cancel()
   snippetExpander.stop()
+  companionBridge.stop()
   installedApplications.close()
   try { await stopActivity() }
   finally {
@@ -168,6 +174,8 @@ export default async function handle(request: Request): Promise<Response | null>
   if (shellCommands) return shellCommands
   const snippetExpansion = await snippetExpander.handleRequest(request)
   if (snippetExpansion) return snippetExpansion
+  const companion = await companionBridge.handleApi(request)
+  if (companion) return companion
   const files = await filesApi(request)
   if (files) return files
   const dictionary = await dictionaryApi(request)

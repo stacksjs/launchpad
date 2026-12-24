@@ -207,6 +207,7 @@ const settingsSections = [
   { id: 'pantry', title: 'Pantry', icon: 'M3 7l9-5 9 5v10l-9 5-9-5V7Z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5', color: '#dd7553', description: 'Connect Pantry to install and manage your tools.', keywords: 'packages cli apps libraries fonts' },
   { id: 'extensions', title: 'Extensions', icon: 'M9 3H4v6a3 3 0 1 1 0 6v5h5a3 3 0 1 1 6 0h5v-5a3 3 0 1 1 0-6V3h-5a3 3 0 1 1-6 0Z', color: '#8b66cf', description: 'Add quicklinks and snippets to Scout.', keywords: 'commands manifest json' },
   { id: 'workflows', title: 'Workflows', icon: 'M5 5h6v4H5Z M13 15h6v4h-6Z M8 9v3h8v3', color: '#3b82f6', description: 'Assemble declarative multi-step automations with a visual editor.', keywords: 'workflow automation chain steps debugger trigger hotkey keyword selection import export' },
+  { id: 'companion', title: 'iOS Companion', icon: 'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M11 18h2', color: '#0ea5e9', description: 'Pair an iPhone over encrypted local Wi-Fi to trigger chosen commands.', keywords: 'ios iphone companion remote pairing wifi local network grid' },
   { id: 'sync', title: 'Sync', icon: 'M12 3v9 M8.5 8.5 12 12l3.5-3.5 M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3', color: '#2f8f8a', description: 'Carry your setup to another Mac as one file.', keywords: 'export import backup transfer file folder another mac dropbox icloud migrate' },
   { id: 'usage', title: 'Usage', icon: 'M4 20V10h4v10H4Z M10 20V4h4v16h-4Z M16 20V8h4v12h-4Z', color: '#43a96a', description: 'Review your activity, saved only on this Mac.', keywords: 'privacy activity history statistics recording' },
 ]
@@ -277,6 +278,20 @@ const commandExpandKeyword = state('')
 const commandAutoExpand = state(false)
 const expansionSettings = state(defaultSnippetExpansionSettings)
 const expansionStatus = state({ available: true, sandboxed: false, accessibilityGranted: false, enabled: false, activeCount: 0, running: false })
+const companionStatus = state<{ available: boolean, sandboxed: boolean, enabled: boolean, running: boolean, port: number, localAddresses: string[], macName: string, pairingCode: string, pairingExpiresAt: number, allowedCommandIds: number[], devices: { id: number, deviceId: string, name: string, lastSeenAt: number }[] }>({
+  available: true,
+  sandboxed: false,
+  enabled: false,
+  running: false,
+  port: 48621,
+  localAddresses: [],
+  macName: '',
+  pairingCode: '',
+  pairingExpiresAt: 0,
+  allowedCommandIds: [],
+  devices: [],
+})
+const companionBusy = state(false)
 const shellStatus = state({ available: true, sandboxed: false, enabled: false })
 const shellOutputView = state<{ item: Result, argument: string, result: ShellRunResult } | null>(null)
 const shellRunning = state(false)
@@ -1363,6 +1378,54 @@ async function saveSnippetExpansion(patch: Partial<{ enabled: boolean, prefix: s
   }
   catch (reason) { fail(reason) }
 }
+async function refreshCompanion() {
+  try {
+    const data = await api('companion/status')
+    if (data) companionStatus.set(data)
+  }
+  catch { /* keep previous state */ }
+}
+async function updateCompanion(patch: { enabled?: boolean, allowedCommandIds?: number[] }) {
+  if (companionBusy()) return
+  companionBusy.set(true)
+  clearError()
+  try {
+    const data = await api('companion/settings', 'POST', patch)
+    if (data) companionStatus.set(data)
+  }
+  catch (reason) { fail(reason) }
+  finally { companionBusy.set(false) }
+}
+function toggleCompanionCommand(id: number, enabled: boolean) {
+  const current = companionStatus().allowedCommandIds
+  const next = enabled ? [...new Set([...current, id])] : current.filter(entry => entry !== id)
+  void updateCompanion({ allowedCommandIds: next })
+}
+async function createCompanionPairingCode() {
+  if (companionBusy()) return
+  companionBusy.set(true)
+  clearError()
+  try {
+    const data = await api('companion/pairing-code', 'POST')
+    if (data?.status) companionStatus.set(data.status)
+    showToast('Pairing code generated (valid 5 min)')
+  }
+  catch (reason) { fail(reason) }
+  finally { companionBusy.set(false) }
+}
+async function revokeCompanionDevice(id: number) {
+  if (companionBusy()) return
+  companionBusy.set(true)
+  clearError()
+  try {
+    const data = await api('companion/devices/' + id, 'DELETE')
+    if (data) companionStatus.set(data)
+    showToast('Device revoked')
+  }
+  catch (reason) { fail(reason) }
+  finally { companionBusy.set(false) }
+}
+effect(() => { if (paletteVisible() && settings() && settingsSection() === 'companion') void refreshCompanion() })
 effect(() => { if (preferencesReady()) { void refreshShellStatus(); void refreshSnippetExpansion() } })
 function toggleBookmarkBrowser(id, enabled) {
   const chosen = searchSettings().bookmarks.filter(value => value !== id)
@@ -3237,6 +3300,37 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
           <div :if="workflowIssues().length" class="mt-2 error" role="alert"><div :for="(issue, index) in workflowIssues()" :key="index">{{ issue }}</div></div>
         </div>
       </section>
+      <section x-show="settingsSection() === 'companion'" class="settings-group">
+        <h2>iOS Companion (Local Wi-Fi)</h2>
+        <p class="help">Run chosen commands from across the room on the same local network. Pairing uses an explicit 6-digit code and AES-256-GCM encryption. No hosted service and no account.</p>
+        <label class="toggle-row"><input type="checkbox" role="switch" :disabled="!companionStatus().available || companionBusy()" :checked="companionStatus().enabled" @change="updateCompanion({ enabled: $event.target.checked })"> Enable local companion bridge</label>
+        <p :if="companionStatus().sandboxed" class="help">Unavailable in sandboxed Mac App Store builds (loopback-only policy).</p>
+        <div :if="companionStatus().enabled && companionStatus().running" class="mt-3">
+          <div class="setting-row">
+            <div>
+              <strong>Local pairing</strong>
+              <p class="help">Address: {{ companionStatus().localAddresses[0] ? 'http://' + companionStatus().localAddresses[0] + ':' + companionStatus().port : 'http://127.0.0.1:' + companionStatus().port }} · Bonjour: _scout-remote._tcp</p>
+            </div>
+            <button type="button" class="save-button" @click="createCompanionPairingCode()" :disabled="companionBusy()">Generate 6-digit code</button>
+          </div>
+          <div :if="companionStatus().pairingCode" class="mt-2 companion-code-box">
+            <strong>{{ companionStatus().pairingCode }}</strong>
+            <span class="help">Single-use pairing code · Expires in 5 minutes</span>
+          </div>
+          <h2 class="mt-4">Commands on iOS grid</h2>
+          <p class="help">Only commands checked here are visible or runnable from paired devices.</p>
+          <div :for="cmd in savedCommands().filter(c => c.kind === 'quicklink' || c.kind === 'snippet')" :key="cmd.key" class="setting-row">
+            <div><strong>{{ cmd.title }}</strong><p class="help">{{ cmd.kind }}</p></div>
+            <input type="checkbox" role="switch" :checked="companionStatus().allowedCommandIds.includes(cmd.id)" @change="toggleCompanionCommand(cmd.id, $event.target.checked)" :aria-label="'Allow ' + cmd.title + ' on iOS Companion'">
+          </div>
+          <h2 class="mt-4">Paired devices</h2>
+          <p :if="!companionStatus().devices.length" class="help">No paired devices yet. Generate a code above and enter it in the iOS Companion app or Safari on the same Wi-Fi network.</p>
+          <div :for="dev in companionStatus().devices" :key="dev.id" class="setting-row">
+            <div><strong>{{ dev.name }}</strong><p class="help">Paired · {{ dev.lastSeenAt ? clipboardTime(dev.lastSeenAt) : 'Not used yet' }}</p></div>
+            <button type="button" class="danger-button" @click="revokeCompanionDevice(dev.id)" :disabled="companionBusy()">Revoke</button>
+          </div>
+        </div>
+      </section>
       <section x-show="settingsSection() === 'sync'" class="settings-group">
         <h2>One setup, every Mac.</h2>
         <p class="help">Your commands, themes, extensions, favourites and settings written to a single file, and read back on another Mac. Nothing leaves this Mac on its own: the file goes where you put it, and Scout has no account and no server to sync through.</p>
@@ -3694,6 +3788,8 @@ header input:focus-visible { outline: none; }
 .workflow-arrow { text-align: center; color: var(--muted); font-size: 13px; line-height: 1.2; padding: 2px 0; }
 .workflow-trace { font-family: ui-monospace, monospace; font-size: 11px; color: var(--ink); background: var(--selected); padding: 4px 8px; border-radius: 6px; }
 .workflow-debugger { padding-top: 12px; border-top: 1px solid var(--border); }
+.companion-code-box { display: flex; align-items: baseline; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--field); }
+.companion-code-box strong { font-size: 24px; letter-spacing: .18em; font-family: ui-monospace, monospace; }
 .theme-type { display: flex; gap: 12px; }
 .theme-type > div:first-child { flex: 1; }
 .theme-type > div:last-child { width: 88px; }
