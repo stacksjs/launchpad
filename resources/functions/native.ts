@@ -1,4 +1,4 @@
-import { app, appleScript, clipboard, fs, globalShortcuts, nativeWindow, nativeTray, nativeAutoLaunch, permissions, quickLook, requestFolderAccess, revokeFolderAccess, serviceMenu, shell, showOpenDialog, showSaveDialog, windowEvents, menu, standardMenus } from '@stacksjs/desktop/browser'
+import { app, appleScript, clipboard, fs, globalShortcuts, nativeWindow, nativeTray, nativeAutoLaunch, notifications, permissions, quickLook, requestFolderAccess, revokeFolderAccess, serviceMenu, shell, showOpenDialog, showSaveDialog, windowEvents, menu, standardMenus } from '@stacksjs/desktop/browser'
 import { launcherDiagnostics, launcherTrayMenu, supportLinks } from './tray-menu'
 import { createExecutor } from './execution'
 import { createApplicationIconLoader } from './application-icons'
@@ -304,6 +304,24 @@ export function previewWithQuickLook(path: string, title?: string): boolean {
 export async function chooseDestinationFolder(title = 'Choose Destination Folder'): Promise<string> {
   const result = await showOpenDialog({ title, buttonLabel: 'Choose', canChooseFiles: false, canChooseDirectories: true, canCreateDirectories: true })
   return result.canceled ? '' : result.filePaths[0] ?? ''
+}
+
+export async function exportWorkflowToFile(name: string, jsonText: string): Promise<string> {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'workflow'
+  const result = await showSaveDialog({ title: 'Export Scout Workflow', defaultPath: `${slug}.scout-workflow.json`, buttonLabel: 'Export', filters: [{ name: 'Scout Workflow', extensions: ['json'] }], canCreateDirectories: true })
+  if (result.canceled || !result.filePath) return ''
+  await fs.writeFile(result.filePath, jsonText)
+  return result.filePath
+}
+
+export async function importWorkflowFromFile(): Promise<string> {
+  const result = await showOpenDialog({ title: 'Import Scout Workflow', buttonLabel: 'Import', filters: [{ name: 'Scout Workflow', extensions: ['json'] }], canChooseFiles: true, canChooseDirectories: false })
+  if (result.canceled || !result.filePaths[0]) return ''
+  return await fs.readFile(result.filePaths[0])
+}
+
+export async function notifyUser(title: string, body: string): Promise<void> {
+  await notifications.show({ title, body }).catch(() => {})
 }
 
 /**

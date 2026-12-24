@@ -18,7 +18,7 @@ import { scoutMark } from '../functions/scout-brand'
 import { suggestedResults } from '../functions/suggestions'
 import { iconPrefetchPaths, createIconPrefetcher, decodeApplicationIcon } from '../functions/application-icons'
 import { calculate } from '../functions/calculator'
-import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, restoreClipboardMedia, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, previewWithQuickLook, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder, chooseDestinationFolder, grantSearchFolder, revokeSearchFolder } from '../functions/native'
+import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, restoreClipboardMedia, pasteIntoFrontmost, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, previewWithQuickLook, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder, chooseDestinationFolder, grantSearchFolder, revokeSearchFolder, exportWorkflowToFile, importWorkflowFromFile, notifyUser } from '../functions/native'
 import { bookmarkBrowsers, bookmarkResults } from '../functions/bookmarks'
 import { selectionActions } from '../functions/selection'
 import type { Selection } from '../functions/selection'
@@ -42,6 +42,8 @@ import { detailFor, detailOutline, detailStats, parseInline, parseTaskItem } fro
 import { snippetPlaceholders } from '../functions/snippets'
 import { formatShellOutput, isDestructiveShellCommand, requiresShellConfirmation, shellCommandArgument } from '../functions/shell-commands'
 import type { ShellOutputMode, ShellRunResult } from '../functions/shell-commands'
+import { createWorkflowStep, normalizeWorkflowRow, parseWorkflowFile, runWorkflow, sampleWorkflows, selectionWorkflowResults, serializeWorkflowFile, stepMeta, validateWorkflowDefinition, workflowResults, workflowShortcutHolders, workflowStepCatalog } from '../functions/workflows'
+import type { WorkflowDefinition, WorkflowStep, WorkflowStepKind, WorkflowStepTrace, WorkflowTriggerKind } from '../functions/workflows'
 import { gridColumns, gridScrollTop, gridTarget, gridTileSize, gridWindow, usesGrid } from '../functions/grid'
 import { vaultResults } from '../functions/passwords'
 import { modeById, modeResults, settingsResults } from '../functions/modes'
@@ -103,6 +105,15 @@ const sourceLoading = state(false)
 const exchangeRates = state<{ rates: Record<string, number>, updatedAt: number } | null>(null)
 const ratesState = derived(() => searchSettings().currency ? { enabled: true as const, table: exchangeRates() } : { enabled: false as const })
 const extensionRows = state<any[]>([])
+const workflowRows = state<WorkflowDefinition[]>([])
+const workflowEditor = state<WorkflowDefinition | null>(null)
+const workflowIssues = state<string[]>([])
+const workflowNewStepKind = state<WorkflowStepKind>('trim')
+const workflowDebugInput = state('  Hello Scout Workflows  ')
+const workflowDebugStepIndex = state(-1)
+const workflowDebugTrace = state<WorkflowStepTrace[]>([])
+const workflowDebugStatus = state('')
+const workflowResultView = state<{ title: string, content: string } | null>(null)
 const extensionDraft = state('')
 const extensionIssues = state<string[]>([])
 const extensionCommands = derived(() => extensionResults(extensionRows()))
@@ -120,7 +131,8 @@ const passwordRows = derived(() => {
 })
 const selectionRows = derived(() => {
   const selection = handedOver()
-  return selection && query() === selection.value ? selectionActions(selection, homePath()) : []
+  if (!selection || query() !== selection.value) return []
+  return [...selectionWorkflowResults(workflowRows(), selection.value), ...selectionActions(selection, homePath())]
 })
 const items = state<Result[]>([])
 const records = state<Record<string, any>>({})
@@ -193,6 +205,7 @@ const settingsSections = [
   { id: 'github', title: 'GitHub', icon: 'M6 3v12a4 4 0 0 0 4 4h4 M18 6v4a4 4 0 0 1-4 4H6 M9 3a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M21 3a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M20 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z', color: '#6556c8', description: 'Connect your account to search your repositories.', keywords: 'account token private issues pull requests' },
   { id: 'pantry', title: 'Pantry', icon: 'M3 7l9-5 9 5v10l-9 5-9-5V7Z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5', color: '#dd7553', description: 'Connect Pantry to install and manage your tools.', keywords: 'packages cli apps libraries fonts' },
   { id: 'extensions', title: 'Extensions', icon: 'M9 3H4v6a3 3 0 1 1 0 6v5h5a3 3 0 1 1 6 0h5v-5a3 3 0 1 1 0-6V3h-5a3 3 0 1 1-6 0Z', color: '#8b66cf', description: 'Add quicklinks and snippets to Scout.', keywords: 'commands manifest json' },
+  { id: 'workflows', title: 'Workflows', icon: 'M5 5h6v4H5Z M13 15h6v4h-6Z M8 9v3h8v3', color: '#3b82f6', description: 'Assemble declarative multi-step automations with a visual editor.', keywords: 'workflow automation chain steps debugger trigger hotkey keyword selection import export' },
   { id: 'sync', title: 'Sync', icon: 'M12 3v9 M8.5 8.5 12 12l3.5-3.5 M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3', color: '#2f8f8a', description: 'Carry your setup to another Mac as one file.', keywords: 'export import backup transfer file folder another mac dropbox icloud migrate' },
   { id: 'usage', title: 'Usage', icon: 'M4 20V10h4v10H4Z M10 20V4h4v16h-4Z M16 20V8h4v12h-4Z', color: '#43a96a', description: 'Review your activity, saved only on this Mac.', keywords: 'privacy activity history statistics recording' },
 ]
@@ -605,19 +618,23 @@ async function reload() {
   const historyAllowed = historyQueue.current(historyToken)
   const historyRevision = historyAllowed ? ++historyReadRevision : historyReadRevision
   try {
-    const [apps, commands, history, launches, extensions, rawBookmarks] = await Promise.all([
+    const [apps, commands, history, launches, extensions, rawWorkflows, rawBookmarks] = await Promise.all([
       api('applications'),
       all('commands'),
       historyAllowed ? all('clipboard-entries') : Promise.resolve([]),
       all('launch-records'),
       all('extensions'),
+      all('workflows').catch(() => []),
       readBookmarks(searchSettings().bookmarks).catch(() => []),
     ])
+    const workflows = rawWorkflows.map((row: Record<string, unknown>) => normalizeWorkflowRow(row))
     const bookmarks = bookmarkResults(rawBookmarks)
     if (epoch !== reloadEpoch) return
     batch(() => {
+      workflowRows.set(workflows)
       replaceItems([...apps,
         ...commands.map(row => ({ key: 'command:' + row.id, id: row.id, title: row.title, subtitle: row.kind === 'snippet' ? 'Snippet · Copy text' : row.kind === 'shell' ? `Shell · ${row.content}` : row.content, kind: row.kind, content: row.content, alias: row.alias, shortcut: row.shortcut || '', confirm: Boolean(row.confirm), outputMode: (row.outputMode ?? row.output_mode ?? 'show') as ShellOutputMode })),
+        ...workflowResults(workflows),
         ...(historyAllowed && historyRevision === historyReadRevision && historyQueue.current(historyToken) ? clipboardResults(history.map(clipboardResult)) : items().filter(item => item.kind === 'clipboard')),
         ...bookmarks,
       ])
@@ -1906,10 +1923,10 @@ function captureShortcut(event) {
 }
 /** Puts the registrations in step with what is saved. Shortcuts are a convenience, so a failure never stops a load. */
 async function syncCommandShortcuts() {
-  const commands = savedCommands()
+  const holders = [...savedCommands(), ...workflowShortcutHolders(workflowRows())]
   try {
-    const refused = await applyCommandShortcuts(commands)
-    shortcutRefused.set(commands.filter(item => refused.includes(commandShortcutId(item.id))))
+    const refused = await applyCommandShortcuts(holders)
+    shortcutRefused.set(holders.filter(item => refused.includes(commandShortcutId(item.id))))
   }
   catch { shortcutRefused.set([]) }
 }
@@ -1922,8 +1939,194 @@ async function removeShortcut(item) {
   }
   catch (reason) { fail(reason) }
 }
+function workflowPorts() {
+  return {
+    clipboardRead: () => clipboard.readText().then(v => v ?? ''),
+    copyText: (text: string) => clipboard.writeText(text),
+    pasteText: async () => { await pasteIntoFrontmost() },
+    openUrl: (url: string) => shell.openExternal(url),
+    openFile: (path: string) => shell.openPath(path),
+    showResult: (title: string, content: string) => { workflowResultView.set({ title, content }) },
+    notify: (title: string, body: string) => notifyUser(title, body),
+  }
+}
+async function executeWorkflow(workflow: WorkflowDefinition, initialInput: string) {
+  clearError()
+  const started = performance.now()
+  const outcome = await runWorkflow(workflow, initialInput, workflowPorts())
+  if (!outcome.ok) {
+    fail({ message: outcome.error || 'Workflow failed.' })
+    return
+  }
+  recordExecution({ kind: 'workflow', title: workflow.name }, Math.round(performance.now() - started))
+  const hasShow = workflow.steps.some(step => step.kind === 'show')
+  if (!hasShow && !outcome.stopped) {
+    showToast(`Ran “${workflow.name}”`)
+    if (paletteVisible()) await dismissLauncher()
+  }
+}
+function startWorkflow(template?: WorkflowDefinition) {
+  const base: WorkflowDefinition = template
+    ? { ...template, id: template.id, steps: template.steps.map(step => ({ ...step })) }
+    : { name: '', description: '', triggerKind: 'keyword', triggerValue: '', enabled: true, steps: [createWorkflowStep('trim'), createWorkflowStep('copy')] }
+  batch(() => {
+    workflowEditor.set(base)
+    workflowIssues.set([])
+    workflowDebugStepIndex.set(-1)
+    workflowDebugTrace.set([])
+    workflowDebugStatus.set('')
+  })
+}
+function cancelWorkflowEditor() {
+  batch(() => {
+    workflowEditor.set(null)
+    workflowIssues.set([])
+    workflowDebugTrace.set([])
+    workflowDebugStepIndex.set(-1)
+    workflowDebugStatus.set('')
+  })
+}
+function updateWorkflowDraft(patch: Partial<WorkflowDefinition>) {
+  const draft = workflowEditor()
+  if (!draft) return
+  workflowEditor.set({ ...draft, ...patch })
+}
+function addWorkflowStep() {
+  const draft = workflowEditor()
+  if (!draft) return
+  workflowEditor.set({ ...draft, steps: [...draft.steps, createWorkflowStep(workflowNewStepKind())] })
+}
+function updateWorkflowStep(index: number, patch: Partial<WorkflowStep>) {
+  const draft = workflowEditor()
+  if (!draft) return
+  const steps = draft.steps.map((step, i) => i === index ? { ...step, ...patch } : step)
+  workflowEditor.set({ ...draft, steps })
+}
+function moveWorkflowStep(index: number, delta: -1 | 1) {
+  const draft = workflowEditor()
+  if (!draft) return
+  const target = index + delta
+  if (target < 0 || target >= draft.steps.length) return
+  const steps = [...draft.steps]
+  const [moved] = steps.splice(index, 1)
+  steps.splice(target, 0, moved!)
+  workflowEditor.set({ ...draft, steps })
+}
+function removeWorkflowStep(index: number) {
+  const draft = workflowEditor()
+  if (!draft) return
+  workflowEditor.set({ ...draft, steps: draft.steps.filter((_, i) => i !== index) })
+}
+function resetWorkflowDebug() {
+  batch(() => { workflowDebugStepIndex.set(-1); workflowDebugTrace.set([]); workflowDebugStatus.set('') })
+}
+async function debugWorkflowStep(mode: 'step' | 'dry' | 'live') {
+  const draft = workflowEditor()
+  if (!draft) return
+  const issues = validateWorkflowDefinition(draft)
+  if (issues.length) { workflowIssues.set(issues); return }
+  workflowIssues.set([])
+  const nextIndex = mode === 'step' ? Math.min(draft.steps.length - 1, workflowDebugStepIndex() + 1) : draft.steps.length - 1
+  const outcome = await runWorkflow(draft, workflowDebugInput(), workflowPorts(), {
+    dryRun: mode !== 'live',
+    maxStepIndex: nextIndex,
+  })
+  batch(() => {
+    workflowDebugStepIndex.set(nextIndex)
+    workflowDebugTrace.set(outcome.trace)
+    workflowDebugStatus.set(!outcome.ok
+      ? `Error: ${outcome.error}`
+      : outcome.stopped
+        ? `Stopped by condition at step ${outcome.trace.findIndex(t => !t.passed) + 1}`
+        : mode === 'step'
+          ? `Stepped ${nextIndex + 1} / ${draft.steps.length} · Output: ${outcome.finalValue.slice(0, 60)}`
+          : `${mode === 'dry' ? 'Dry run' : 'Live run'} finished · Output: ${outcome.finalValue.slice(0, 60)}`)
+  })
+}
+async function saveWorkflow() {
+  const draft = workflowEditor()
+  if (!draft || saving()) return
+  const issues = validateWorkflowDefinition(draft)
+  if (issues.length) { workflowIssues.set(issues); return }
+  workflowIssues.set([])
+  saving.set(true)
+  try {
+    const payload = {
+      name: draft.name.trim(),
+      description: draft.description.trim(),
+      triggerKind: draft.triggerKind,
+      triggerValue: draft.triggerKind === 'hotkey' ? (normalizeShortcut(draft.triggerValue) || '') : draft.triggerValue.trim(),
+      steps: JSON.stringify(draft.steps),
+      enabled: Boolean(draft.enabled),
+    }
+    await api('workflows' + (draft.id ? '/' + draft.id : ''), draft.id ? 'PATCH' : 'POST', payload)
+    cancelWorkflowEditor()
+    await reload()
+    showToast('Workflow saved')
+  }
+  catch (reason) { fail(reason) }
+  finally { saving.set(false) }
+}
+async function toggleWorkflow(workflow: WorkflowDefinition) {
+  if (!workflow.id) return
+  try {
+    await api('workflows/' + workflow.id, 'PATCH', { enabled: !workflow.enabled })
+    await reload()
+  }
+  catch (reason) { fail(reason) }
+}
+async function deleteWorkflow(workflow: WorkflowDefinition) {
+  if (!workflow.id) return
+  if (!await stxConfirm(`Delete workflow "${workflow.name}"?`)) return
+  try {
+    await api('workflows/' + workflow.id, 'DELETE')
+    await reload()
+    showToast('Workflow deleted')
+  }
+  catch (reason) { fail(reason) }
+}
+async function exportWorkflow(workflow: WorkflowDefinition) {
+  try {
+    const saved = await exportWorkflowToFile(workflow.name, serializeWorkflowFile(workflow))
+    if (saved) showToast(`Exported workflow`)
+  }
+  catch (reason) { fail(reason) }
+}
+async function importWorkflow() {
+  clearError()
+  workflowIssues.set([])
+  try {
+    const raw = await importWorkflowFromFile()
+    if (!raw) return
+    const parsed = parseWorkflowFile(raw)
+    if (!parsed.ok) { workflowIssues.set(parsed.issues); return }
+    const w = parsed.workflow
+    await api('workflows', 'POST', {
+      name: w.name,
+      description: w.description,
+      triggerKind: w.triggerKind,
+      triggerValue: w.triggerValue,
+      steps: JSON.stringify(w.steps),
+      enabled: w.enabled,
+    })
+    await reload()
+    showToast(`Imported “${w.name}”`)
+  }
+  catch (reason) { fail(reason) }
+}
+function workflowTraceFor(stepId: string): WorkflowStepTrace | undefined {
+  return workflowDebugTrace().find(entry => entry.stepId === stepId)
+}
 /** A command run from its own shortcut leaves the palette closed, because not opening it is the point. */
 async function runShortcut(commandId) {
+  if (String(commandId).startsWith('workflow:')) {
+    const wfId = Number(String(commandId).slice('workflow:'.length))
+    const wf = workflowRows().find(entry => entry.id === wfId && entry.enabled)
+    if (!wf) return
+    const initial = await clipboard.readText().catch(() => '') || ''
+    await executeWorkflow(wf, initial)
+    return
+  }
   const item = savedCommands().find(entry => String(entry.id) === String(commandId))
   if (!item) return
   try { await execute(item, '', duration => recordExecution(item, duration), () => paletteVisibility(false)) }
@@ -1982,6 +2185,13 @@ async function run(item = active()) {
   recordQueryHistory(query())
   if (item.kind === 'shell') {
     await executeShellCommand(item, shellCommandArgument(item, query()))
+    return
+  }
+  if (item.kind === 'workflow') {
+    const wf = workflowRows().find(entry => entry.id === item.id)
+    if (!wf) return
+    const input = item.detail || quicklinkArgument(item, query()) || ''
+    await executeWorkflow(wf, input)
     return
   }
   if (item.kind === 'pantry') {
@@ -2241,11 +2451,13 @@ function key(event) {
   if (event.key === 'Escape') {
     event.preventDefault()
     commandHeld.set(false)
+    if (workflowResultView()) { workflowResultView.set(null); void nextTick(() => search.current?.focus()); return }
     if (shellOutputView()) { closeShellOutput(); return }
     if (fileActionTarget()) { closeFileActions(); return }
     if (packageDetail()) { closePackage(); return }
     if (editor()) { closeEditor(); return }
     if (settings()) {
+      if (workflowEditor()) { cancelWorkflowEditor(); return }
       if (themeEditor()) { cancelTheme(); return }
       if (settingsQuery().trim()) { settingsQuery.set(''); return }
       closeSettings()
@@ -2261,7 +2473,7 @@ function key(event) {
   if (event.metaKey && event.key === ',') { event.preventDefault(); if (settings()) closeSettings(); else openSettings(); return }
   if (event.metaKey && event.key === '/') { event.preventDefault(); chooseSettings('shortcuts'); openSettings(); return }
   if (editor() && event.metaKey && event.key === 'Enter') { event.preventDefault(); void saveCommand(); return }
-  if (settings() || packageDetail() || editor() || fileActionTarget() || shellOutputView()) return
+  if (settings() || packageDetail() || editor() || fileActionTarget() || shellOutputView() || workflowResultView()) return
   if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.target === search.current && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
     event.preventDefault()
     recallQueryHistory(event.key === 'ArrowUp' ? -1 : 1)
@@ -2532,6 +2744,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
           <span :if="item.kind === 'bookmark'" class="i-f7-bookmark"></span>
           <span :if="item.kind === 'snippet'" class="i-f7-text-alignleft"></span>
           <span :if="item.kind === 'shell'" class="i-f7-terminal"></span>
+          <span :if="item.kind === 'workflow'" class="i-f7-flowchart"></span>
           <span :if="item.kind === 'clipboard' && !item.icon" :class="item.clipboardType === 'file' ? 'i-f7-doc' : 'i-f7-doc-on-clipboard'"></span>
           <span :if="item.color" class="color-swatch" :style="'background:' + item.color"></span>
           <span :if="item.kind === 'calculator' && !item.color" class="i-f7-number"></span>
@@ -2836,6 +3049,135 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <div :if="extensionIssues().length" class="error" role="alert"><div :for="(issue, index) in extensionIssues()" :key="index">{{ issue }}</div></div>
         <div class="flex gap-3 items-center"><button type="button" class="save-button" @click="installExtension()" :disabled="!extensionDraft().trim()">Install</button><button type="button" class="text-action" @click="extensionDraft.set(sampleManifest)">Use an example</button></div>
       </section>
+      <section x-show="settingsSection() === 'workflows'" class="settings-group">
+        <div :if="!workflowEditor()">
+          <div class="setting-row">
+            <div>
+              <h2>Visual Workflows</h2>
+              <p class="help">Chain triggers, transforms, filters, and outputs without code. Declarative and sandbox-safe.</p>
+            </div>
+            <div class="flex gap-2 items-center">
+              <button type="button" class="save-button" @click="startWorkflow()">New workflow</button>
+              <button type="button" class="text-action" @click="importWorkflow()">Import JSON...</button>
+            </div>
+          </div>
+          <div :if="workflowIssues().length" class="error" role="alert"><div :for="(issue, index) in workflowIssues()" :key="index">{{ issue }}</div></div>
+          <div :if="!workflowRows().length" class="mt-3">
+            <p class="help">No workflows yet. Create one or start from a template:</p>
+            <div class="mt-2 button-row">
+              <button :for="tpl in sampleWorkflows" :key="tpl.name" type="button" class="text-action" @click="startWorkflow(tpl)">+ {{ tpl.name }}</button>
+            </div>
+          </div>
+          <div :for="wf in workflowRows()" :key="wf.id" class="setting-row">
+            <div>
+              <strong>{{ wf.name }}</strong>
+              <p class="help">{{ wf.triggerKind === 'keyword' ? 'Keyword: ' + wf.triggerValue : wf.triggerKind === 'hotkey' ? 'Hotkey: ' + formatShortcut(wf.triggerValue) : 'Selection trigger' }} · {{ plural(wf.steps.length, 'step') }}</p>
+            </div>
+            <div class="flex gap-2 items-center">
+              <button type="button" class="text-action" @click="startWorkflow(wf)">Edit</button>
+              <button type="button" class="text-action" @click="exportWorkflow(wf)">Export</button>
+              <input type="checkbox" role="switch" :checked="wf.enabled" @change="toggleWorkflow(wf)" :aria-label="'Enable ' + wf.name">
+              <button type="button" class="text-action" @click="deleteWorkflow(wf)">Delete</button>
+            </div>
+          </div>
+        </div>
+        <div :if="workflowEditor()" class="workflow-editor">
+          <div class="setting-row">
+            <h2>{{ workflowEditor().id ? 'Edit workflow' : 'New workflow' }}</h2>
+            <div class="flex gap-2 items-center">
+              <button type="button" class="text-action" @click="cancelWorkflowEditor()">Back</button>
+              <button type="button" class="save-button" @click="saveWorkflow()" :disabled="saving()">Save workflow</button>
+            </div>
+          </div>
+          <label for="wf-name">Name</label>
+          <input id="wf-name" :value="workflowEditor().name" @input="updateWorkflowDraft({ name: $event.target.value })" maxlength="120" placeholder="e.g. Clean URL Slug">
+          <label for="wf-desc">Description <span class="muted">(optional)</span></label>
+          <input id="wf-desc" :value="workflowEditor().description" @input="updateWorkflowDraft({ description: $event.target.value })" maxlength="300" placeholder="What this workflow does">
+          <div class="workflow-node workflow-trigger-node">
+            <div class="workflow-node-head"><span class="package-badge">Trigger</span><strong>Start</strong></div>
+            <div class="flex gap-2 items-center mt-2">
+              <select aria-label="Trigger type" :value="workflowEditor().triggerKind" @change="updateWorkflowDraft({ triggerKind: $event.target.value as WorkflowTriggerKind })">
+                <option value="keyword">Palette keyword</option>
+                <option value="hotkey">Global hotkey</option>
+                <option value="selection">Selected text (Services)</option>
+              </select>
+              <input :if="workflowEditor().triggerKind !== 'selection'" :value="workflowEditor().triggerValue" @input="updateWorkflowDraft({ triggerValue: $event.target.value })" :placeholder="workflowEditor().triggerKind === 'hotkey' ? 'Cmd+Shift+U' : 'keyword'" spellcheck="false">
+            </div>
+          </div>
+          <div :for="(step, idx) in workflowEditor().steps" :key="step.id" class="workflow-step-wrap">
+            <div class="workflow-arrow" aria-hidden="true">↓</div>
+            <div class="workflow-node">
+              <div class="workflow-node-head">
+                <span class="package-badge">{{ stepMeta(step.kind).category }}</span>
+                <strong>{{ idx + 1 }}. {{ stepMeta(step.kind).label }}</strong>
+                <div class="flex gap-2 items-center ml-auto">
+                  <button type="button" class="text-action" @click="moveWorkflowStep(idx, -1)" :disabled="idx === 0" aria-label="Move step up">↑</button>
+                  <button type="button" class="text-action" @click="moveWorkflowStep(idx, 1)" :disabled="idx === workflowEditor().steps.length - 1" aria-label="Move step down">↓</button>
+                  <button type="button" class="text-action" @click="removeWorkflowStep(idx)" aria-label="Remove step">Remove</button>
+                </div>
+              </div>
+              <div :if="step.kind === 'replace'" class="flex gap-2 items-center mt-2">
+                <input :value="step.find || ''" @input="updateWorkflowStep(idx, { find: $event.target.value })" placeholder="Find">
+                <input :value="step.replaceWith || ''" @input="updateWorkflowStep(idx, { replaceWith: $event.target.value })" placeholder="Replace with">
+                <label class="toggle-row"><input type="checkbox" :checked="Boolean(step.useRegex)" @change="updateWorkflowStep(idx, { useRegex: $event.target.checked })"> Regex</label>
+              </div>
+              <input :if="step.kind === 'template'" class="mt-2" :value="step.template || ''" @input="updateWorkflowStep(idx, { template: $event.target.value })" placeholder="Template e.g. {input} ({date})">
+              <div :if="step.kind === 'prefix-suffix'" class="flex gap-2 items-center mt-2">
+                <input :value="step.prefix || ''" @input="updateWorkflowStep(idx, { prefix: $event.target.value })" placeholder="Prefix">
+                <input :value="step.suffix || ''" @input="updateWorkflowStep(idx, { suffix: $event.target.value })" placeholder="Suffix">
+              </div>
+              <input :if="step.kind === 'json-extract'" class="mt-2" :value="step.path || ''" @input="updateWorkflowStep(idx, { path: $event.target.value })" placeholder="Dot path e.g. data.user.name">
+              <input :if="step.kind === 'regex-extract'" class="mt-2" :value="step.pattern || ''" @input="updateWorkflowStep(idx, { pattern: $event.target.value })" placeholder="Regex pattern">
+              <div :if="step.kind === 'line-filter'" class="flex gap-2 items-center mt-2">
+                <input :value="step.contains || ''" @input="updateWorkflowStep(idx, { contains: $event.target.value })" placeholder="Line contains…">
+                <label class="toggle-row"><input type="checkbox" :checked="Boolean(step.invert)" @change="updateWorkflowStep(idx, { invert: $event.target.checked })"> Invert</label>
+              </div>
+              <div :if="step.kind === 'condition'" class="flex gap-2 items-center mt-2">
+                <select :value="step.operator || 'non-empty'" @change="updateWorkflowStep(idx, { operator: $event.target.value as any })">
+                  <option value="non-empty">Is non-empty</option>
+                  <option value="contains">Contains</option>
+                  <option value="starts-with">Starts with</option>
+                  <option value="ends-with">Ends with</option>
+                  <option value="equals">Equals</option>
+                  <option value="matches-regex">Matches regex</option>
+                  <option value="length-gt">Length greater than</option>
+                  <option value="length-lt">Length less than</option>
+                </select>
+                <input :if="step.operator !== 'non-empty'" :value="step.operand || ''" @input="updateWorkflowStep(idx, { operand: $event.target.value })" placeholder="Value">
+                <select :value="step.onFalse || 'stop'" @change="updateWorkflowStep(idx, { onFalse: $event.target.value as any })">
+                  <option value="stop">Stop chain</option>
+                  <option value="fallback">Use fallback</option>
+                </select>
+                <input :if="step.onFalse === 'fallback'" :value="step.fallbackValue || ''" @input="updateWorkflowStep(idx, { fallbackValue: $event.target.value })" placeholder="Fallback value">
+              </div>
+              <input :if="step.kind === 'open-url'" class="mt-2" :value="step.template || ''" @input="updateWorkflowStep(idx, { template: $event.target.value })" placeholder="https://example.com/?q={input}">
+              <input :if="step.kind === 'open-file'" class="mt-2" :value="step.path || ''" @input="updateWorkflowStep(idx, { path: $event.target.value })" placeholder="/Users/me/file.txt or {input}">
+              <input :if="step.kind === 'show' || step.kind === 'notify'" class="mt-2" :value="step.title || ''" @input="updateWorkflowStep(idx, { title: $event.target.value })" placeholder="Title (optional)">
+              <p :if="workflowTraceFor(step.id)" class="mt-2 help workflow-trace">
+                {{ workflowTraceFor(step.id)?.error ? 'Error: ' + workflowTraceFor(step.id)?.error : workflowTraceFor(step.id)?.skipped ? 'Skipped' : workflowTraceFor(step.id)?.dryRunEffect || ('Out: ' + (workflowTraceFor(step.id)?.output || '(empty)').slice(0, 120)) }} ({{ workflowTraceFor(step.id)?.durationMs }}ms)
+              </p>
+            </div>
+          </div>
+          <div class="flex gap-2 items-center mt-3">
+            <select aria-label="Step to add" :value="workflowNewStepKind()" @change="workflowNewStepKind.set($event.target.value as WorkflowStepKind)">
+              <option :for="meta in workflowStepCatalog" :key="meta.kind" :value="meta.kind">[{{ meta.category }}] {{ meta.label }}</option>
+            </select>
+            <button type="button" class="secondary-button" @click="addWorkflowStep()">+ Add step</button>
+          </div>
+          <div class="mt-4 workflow-debugger">
+            <strong>Step-by-step debugger</strong>
+            <input class="mt-2" x-model="workflowDebugInput" placeholder="Sample input text" spellcheck="false">
+            <div class="mt-2 button-row">
+              <button type="button" class="secondary-button" @click="debugWorkflowStep('step')">Step →</button>
+              <button type="button" class="text-action" @click="debugWorkflowStep('dry')">Dry run all</button>
+              <button type="button" class="text-action" @click="debugWorkflowStep('live')">Run live</button>
+              <button type="button" class="text-action" @click="resetWorkflowDebug()">Reset</button>
+            </div>
+            <p :if="workflowDebugStatus()" class="mt-2 help" role="status">{{ workflowDebugStatus() }}</p>
+          </div>
+          <div :if="workflowIssues().length" class="mt-2 error" role="alert"><div :for="(issue, index) in workflowIssues()" :key="index">{{ issue }}</div></div>
+        </div>
+      </section>
       <section x-show="settingsSection() === 'sync'" class="settings-group">
         <h2>One setup, every Mac.</h2>
         <p class="help">Your commands, themes, extensions, favourites and settings written to a single file, and read back on another Mac. Nothing leaves this Mac on its own: the file goes where you put it, and Scout has no account and no server to sync through.</p>
@@ -2914,6 +3256,20 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     </div>
     </div>
     <div class="dialog-footer"><span class="help">Saved on this Mac</span><button type="button" class="secondary-button" @click="closeSettings()">Done</button></div>
+  </div>
+
+  <div :if="workflowResultView()" class="editor" role="dialog" aria-modal="true" aria-label="Workflow result">
+    <div class="dialog-header" @mousedown="nativeWindow.startDrag()">
+      <h1>{{ workflowResultView().title }}</h1>
+      <button type="button" class="escape" @mousedown.stop="" @click="workflowResultView.set(null)" aria-label="Close result">esc</button>
+    </div>
+    <div class="dialog-body">
+      <pre class="package-output">{{ workflowResultView().content }}</pre>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="secondary-button" @click="workflowResultView.set(null)">Done</button>
+      <button type="button" class="save-button" @click="clipboard.writeText(workflowResultView().content); showToast('Copied result')">Copy result</button>
+    </div>
   </div>
 
   <div :if="shellOutputView()" class="editor" role="dialog" aria-modal="true" aria-label="Shell command output">
@@ -3268,6 +3624,12 @@ header input:focus-visible { outline: none; }
 .year-review-preview { border-radius: 12px; overflow: hidden; border: 1px solid var(--border); background: var(--field); }
 .year-review-card { display: block; width: 100%; height: auto; }
 .open-with-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.workflow-editor { display: flex; flex-direction: column; gap: 6px; }
+.workflow-node { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--field); }
+.workflow-node-head { display: flex; align-items: center; gap: 8px; }
+.workflow-arrow { text-align: center; color: var(--muted); font-size: 13px; line-height: 1.2; padding: 2px 0; }
+.workflow-trace { font-family: ui-monospace, monospace; font-size: 11px; color: var(--ink); background: var(--selected); padding: 4px 8px; border-radius: 6px; }
+.workflow-debugger { padding-top: 12px; border-top: 1px solid var(--border); }
 .theme-type { display: flex; gap: 12px; }
 .theme-type > div:first-child { flex: 1; }
 .theme-type > div:last-child { width: 88px; }
