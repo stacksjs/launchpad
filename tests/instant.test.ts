@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { baseConversionResult, colorResults, directPathResult, directUrlResult, instantResults, textAndTimeResults, utilityResults } from '../resources/functions/instant'
+import { bangSearchResult, baseConversionResult, colorResults, contrastResult, cronResult, directPathResult, directUrlResult, instantResults, jsonResults, jwtResult, textAndTimeResults, utilityResults } from '../resources/functions/instant'
 
 test('hex, rgb and hsl colors convert accurately and carry a live hex swatch', () => {
   const fromHex = colorResults('#ff3b30')
@@ -102,4 +102,40 @@ test('world clock, date math, random integers, codecs and text transforms work o
   expect(textAndTimeResults('len Hello world')[0]).toMatchObject({ title: '11 characters · 2 words', content: '11' })
   expect(textAndTimeResults('upper scout')[0]?.content).toBe('SCOUT')
   expect(textAndTimeResults('lower SCOUT')[0]?.content).toBe('scout')
+  expect(textAndTimeResults('camel hello_world-test')[0]?.content).toBe('helloWorldTest')
+  expect(textAndTimeResults('pascal hello world')[0]?.content).toBe('HelloWorld')
+  expect(textAndTimeResults('snake helloWorldTest')[0]?.content).toBe('hello_world_test')
+  expect(textAndTimeResults('kebab helloWorldTest')[0]?.content).toBe('hello-world-test')
+  expect(textAndTimeResults('title hello scout world')[0]?.content).toBe('Hello Scout World')
+})
+
+test('bang searches, WCAG contrast, JWT decode, JSON format/minify, and cron explanations work locally', () => {
+  expect(bangSearchResult('!gh stacksjs/launchpad')).toMatchObject({ kind: 'quicklink', content: 'https://github.com/search?q=stacksjs%2Flaunchpad' })
+  expect(bangSearchResult('!px bun sqlite')?.content).toBe('https://www.perplexity.ai/search?q=bun%20sqlite')
+  expect(bangSearchResult('!unknown test')).toBeNull()
+
+  const contrast = contrastResult('contrast #ffffff #0c0c0e')
+  expect(contrast?.title).toContain('AAA')
+  expect(Number.parseFloat(contrast!.content)).toBeGreaterThan(18)
+  expect(contrastResult('contrast #777 #888')?.title).toContain('Fails WCAG AA')
+
+  const encode = (obj: unknown) => btoa(JSON.stringify(obj)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const token = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: 'user_42', iss: 'scout', exp: 1800000000 })}.sig`
+  const decoded = jwtResult(token, () => 1700000000000)
+  expect(decoded?.title).toContain('HS256')
+  expect(decoded?.title).toContain('sub: user_42')
+  expect(decoded?.title).toContain('Valid until')
+  expect(JSON.parse(decoded!.content)).toMatchObject({ sub: 'user_42', iss: 'scout' })
+  expect(jwtResult('not.a.jwt')).toBeNull()
+
+  const formatted = jsonResults('{"a":1,"b":[2,3]}')
+  expect(formatted).toHaveLength(2)
+  expect(formatted[0]?.content).toContain('\n  "a": 1')
+  expect(formatted[1]?.content).toBe('{"a":1,"b":[2,3]}')
+  expect(jsonResults('{bad json}')).toEqual([])
+
+  expect(cronResult('cron */5 * * * *')?.title).toBe('Every 5 minutes')
+  expect(cronResult('cron 0 9 * * 1-5')?.title).toBe('At 09:00 · on Mon–Fri')
+  expect(cronResult('cron 30 14 1 * *')?.title).toBe('At 14:30 · on day 1')
+  expect(instantResults('!g bun')[0]?.content).toBe('https://www.google.com/search?q=bun')
 })

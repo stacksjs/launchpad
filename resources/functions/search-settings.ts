@@ -6,6 +6,7 @@ export const webEngines = {
   bing: { name: 'Bing', template: 'https://www.bing.com/search?q={query}' },
   brave: { name: 'Brave Search', template: 'https://search.brave.com/search?q={query}' },
   kagi: { name: 'Kagi', template: 'https://kagi.com/search?q={query}' },
+  perplexity: { name: 'Perplexity', template: 'https://www.perplexity.ai/search?q={query}' },
 } as const
 export type WebEngine = keyof typeof webEngines
 

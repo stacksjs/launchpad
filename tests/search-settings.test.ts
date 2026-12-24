@@ -9,6 +9,7 @@ test('search settings default safely and ignore damaged or unknown values', () =
   expect(readSearchSettings('{"files":false,"currency":true,"web":"google","paste":true}')).toEqual({ files: false, currency: true, web: 'google', paste: true, bookmarks: [], passwords: false })
   expect(readSearchSettings('{"files":"no","currency":"yes","web":"altavista","paste":1}')).toEqual(defaultSearchSettings)
   expect(readSearchSettings('{"web":"off"}').web).toBe('off')
+  expect(readSearchSettings('{"web":"perplexity"}').web).toBe('perplexity')
   // Bookmarks are off until a browser is chosen, and only names survive a damaged list.
   expect(readSearchSettings('{"bookmarks":["chrome","brave"]}').bookmarks).toEqual(['chrome', 'brave'])
   expect(readSearchSettings('{"bookmarks":"chrome"}').bookmarks).toEqual([])
