@@ -1,5 +1,25 @@
 import { expect, test } from 'bun:test'
-import { AllowanceLedger, computeMicroCreditCost, MICRO_CREDITS_PER_CREDIT, subscriptionPlans } from '../resources/functions/ai-allowance'
+import { releaseOrm } from '@stacksjs/query-builder'
+import { openNativeDatabase } from '@stacksjs/orm/native'
+import AiAllowanceEntry from '../app/Models/AiAllowanceEntry'
+import AiSubscription from '../app/Models/AiSubscription'
+import Command from '../app/Models/Command'
+import LauncherActivity from '../app/Models/LauncherActivity'
+import { createAiSubscriptionApi } from '../app/Desktop/ai-subscription'
+import {
+  AllowanceLedger,
+  computeAllowanceCycle,
+  computeBillingPeriod,
+  computeMicroCreditCost,
+  evaluateLimitDecision,
+  formatRemainingAllowance,
+  formatResetCountdown,
+  MICRO_CREDITS_PER_CREDIT,
+  planForProductId,
+  productIdForPlan,
+  resolveBillingChannel,
+  subscriptionPlans,
+} from '../resources/functions/ai-allowance'
 
 const periodStart = Date.UTC(2026, 11, 1)
 const periodEnd = Date.UTC(2027, 0, 1)
@@ -77,4 +97,153 @@ test('billing period rollover resets usage and rejects out-of-period requests', 
   expect(ledger.snapshot().usedMicroCredits).toBe(0)
   expect(ledger.snapshot().reservedMicroCredits).toBe(0)
   expect(ledger.reserve('req-new', 1000, periodEnd + 1000).ok).toBe(true)
+})
+
+test('reset period calculations clamp end-of-month dates, map StoreKit products, and format limit guidance', () => {
+  const jan31 = Date.UTC(2026, 0, 31, 12, 0, 0)
+  const feb15 = Date.UTC(2026, 1, 15, 12, 0, 0)
+  const mar02 = Date.UTC(2026, 2, 2, 12, 0, 0)
+
+  const cycle1 = computeAllowanceCycle(jan31, feb15)
+  expect(new Date(cycle1.periodStart).toISOString()).toBe('2026-01-31T12:00:00.000Z')
+  expect(new Date(cycle1.periodEnd).toISOString()).toBe('2026-02-28T12:00:00.000Z')
+
+  const cycle2 = computeAllowanceCycle(jan31, mar02)
+  expect(new Date(cycle2.periodStart).toISOString()).toBe('2026-02-28T12:00:00.000Z')
+  expect(new Date(cycle2.periodEnd).toISOString()).toBe('2026-03-31T12:00:00.000Z')
+  expect(cycle2.cyclesElapsed).toBe(1)
+
+  const yearly = computeBillingPeriod(jan31, feb15, 'yearly')
+  expect(new Date(yearly.periodEnd).toISOString()).toBe('2027-01-31T12:00:00.000Z')
+
+  expect(formatResetCountdown(Date.UTC(2027, 0, 10, 12), Date.UTC(2027, 0, 1, 12), 'UTC')).toBe('Resets in 9 days (Jan 10)')
+  expect(planForProductId('com.stacksjs.launchpad.proplus.yearly')?.planId).toBe('pro_plus')
+  expect(productIdForPlan('pro', 'monthly')).toBe('com.stacksjs.launchpad.pro.monthly')
+  expect(resolveBillingChannel(true)).toBe('storekit')
+  expect(resolveBillingChannel(false)).toBe('stacks_commerce')
+
+  const freeLedger = new AllowanceLedger({ planId: 'free', periodStart, periodEnd })
+  expect(evaluateLimitDecision(freeLedger.snapshot(), 1000, midPeriod)).toMatchObject({ allowed: false, code: 'free-plan', recommendedPlan: 'pro' })
+  expect(formatRemainingAllowance(freeLedger.snapshot())).toContain('All local launcher features stay free')
+})
+
+test('Stacks ORM AI subscription API persists consent, prevents double-charging across retries/restarts, and runs upgrade/cancel/restore/refund cleanly', async () => {
+  const db = openNativeDatabase({ path: ':memory:', models: { AiSubscription, AiAllowanceEntry, Command, LauncherActivity } })
+  let clock = Date.UTC(2026, 11, 1, 10, 0, 0)
+  try {
+    await Command.create({ title: 'Local Docs', kind: 'quicklink', content: 'https://stacksjs.com' })
+
+    const post = (api: ReturnType<typeof createAiSubscriptionApi>, path: string, body: Record<string, unknown>) =>
+      api(new Request(`http://localhost/api/ai-subscription/${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }))
+
+    const api = createAiSubscriptionApi({
+      sandboxed: () => true,
+      liveBillingEnabled: () => false,
+      now: () => clock,
+      timezone: () => 'UTC',
+    })
+
+    // 1. Default status is Free (Local), StoreKit channel in sandboxed build, live billing gated off.
+    const initialRes = await api(new Request('http://localhost/api/ai-subscription/status'))
+    expect(initialRes?.status).toBe(200)
+    const initial = (await initialRes!.json()).data
+    expect(initial.subscription.planId).toBe('free')
+    expect(initial.billingChannel).toBe('storekit')
+    expect(initial.liveBillingEnabled).toBe(false)
+    expect(initial.limitDecision.code).toBe('free-plan')
+
+    // 2. Unverified live purchase is refused when Apple Paid Applications / proxy prerequisites are gated.
+    const blockedBuy = await post(api, 'subscription', { action: 'activate', planId: 'pro' })
+    expect(blockedBuy?.status).toBe(409)
+
+    // 3. Verified StoreKit entitlement activates Scout Pro without touching LauncherActivity.
+    const activatedRes = await post(api, 'subscription', {
+      action: 'activate',
+      productId: 'com.stacksjs.launchpad.pro.monthly',
+      externalSubscriptionId: 'storekit-tx-1001',
+    })
+    expect(activatedRes?.status).toBe(200)
+    const activated = (await activatedRes!.json()).data
+    expect(activated.subscription).toMatchObject({ planId: 'pro', status: 'active', billingChannel: 'storekit' })
+    expect(activated.snapshot.remainingCredits).toBe(1000)
+
+    // 4. Explicit consent is required before any reservation.
+    const noConsent = await post(api, 'reserve', { requestId: 'req-0001', estimatedMicroCredits: 5000, modelTier: 'fast' })
+    expect(noConsent?.status).toBe(402)
+    expect((await noConsent!.json()).data.reason).toBe('no-consent')
+
+    await post(api, 'consent', { granted: true, provider: 'scout-hosted' })
+
+    // 5. Concurrent retries with the same requestId never double-reserve; persists across API restart.
+    const [r1, r2] = await Promise.all([
+      post(api, 'reserve', { requestId: 'req-0001', estimatedMicroCredits: 5000, modelTier: 'fast' }),
+      post(api, 'reserve', { requestId: 'req-0001', estimatedMicroCredits: 5000, modelTier: 'fast' }),
+    ])
+    const d1 = (await r1!.json()).data
+    const d2 = (await r2!.json()).data
+    expect(d1.ok && d2.ok).toBe(true)
+    expect(d1.idempotent !== d2.idempotent).toBe(true)
+    expect(await AiAllowanceEntry.count()).toBe(1)
+
+    // Simulate backend restart by constructing a new API instance against the same SQLite database.
+    const restartedApi = createAiSubscriptionApi({
+      sandboxed: () => true,
+      liveBillingEnabled: () => false,
+      now: () => clock,
+      timezone: () => 'UTC',
+    })
+    const settle1 = await post(restartedApi, 'settle', { requestId: 'req-0001', inputTokens: 1000, outputTokens: 500, tier: 'fast' })
+    const settle2 = await post(restartedApi, 'settle', { requestId: 'req-0001', inputTokens: 99_000, outputTokens: 99_000, tier: 'frontier' })
+    const lateRelease = await post(restartedApi, 'release', { requestId: 'req-0001' })
+    const expectedCost = computeMicroCreditCost({ inputTokens: 1000, outputTokens: 500, tier: 'fast' })
+    expect((await settle1!.json()).data.entry.settledMicroCredits).toBe(expectedCost)
+    expect((await settle2!.json()).data.idempotent).toBe(true)
+    expect((await lateRelease!.json()).data.entry.status).toBe('settled')
+
+    // 6. Failed call releases reservation cleanly.
+    await post(restartedApi, 'reserve', { requestId: 'req-fail-1', estimatedMicroCredits: 50_000, modelTier: 'balanced' })
+    const released = await post(restartedApi, 'release', { requestId: 'req-fail-1' })
+    expect((await released!.json()).data.status.snapshot.reservedMicroCredits).toBe(0)
+
+    // 7. Upgrade Pro -> Pro+ unlocks 3,000 credits while preserving already-settled usage in the same period.
+    const upgradedRes = await post(restartedApi, 'subscription', {
+      action: 'upgrade',
+      productId: 'com.stacksjs.launchpad.proplus.monthly',
+      externalSubscriptionId: 'storekit-tx-1002',
+    })
+    const upgraded = (await upgradedRes!.json()).data
+    expect(upgraded.subscription.planId).toBe('pro_plus')
+    expect(upgraded.snapshot.usedMicroCredits).toBe(expectedCost)
+    expect(upgraded.snapshot.includedMicroCredits).toBe(subscriptionPlans.pro_plus.includedMicroCredits)
+
+    // 8. Cancel keeps access until periodEnd, then cleanly reverts to Free at rollover without touching local commands.
+    const canceledRes = await post(restartedApi, 'subscription', { action: 'cancel' })
+    expect((await canceledRes!.json()).data.subscription).toMatchObject({ status: 'canceled', cancelAtPeriodEnd: true, planId: 'pro_plus' })
+
+    clock = Date.UTC(2027, 0, 2, 10, 0, 0)
+    const afterRolloverRes = await restartedApi(new Request('http://localhost/api/ai-subscription/status'))
+    const afterRollover = (await afterRolloverRes!.json()).data
+    expect(afterRollover.subscription).toMatchObject({ planId: 'free', status: 'free', cancelAtPeriodEnd: false })
+    expect(await Command.count()).toBe(1)
+
+    // 9. Restore and refund transitions behave cleanly, and LauncherActivity remains untouched.
+    const restoredRes = await post(restartedApi, 'subscription', {
+      action: 'restore',
+      productId: 'com.stacksjs.launchpad.pro.yearly',
+      externalSubscriptionId: 'storekit-tx-1003',
+    })
+    expect((await restoredRes!.json()).data.subscription).toMatchObject({ planId: 'pro', billingInterval: 'yearly', status: 'active' })
+
+    const refundedRes = await post(restartedApi, 'subscription', { action: 'refund' })
+    expect((await refundedRes!.json()).data.subscription).toMatchObject({ planId: 'free', status: 'revoked' })
+    expect(await LauncherActivity.count()).toBe(0)
+  }
+  finally {
+    releaseOrm()
+    db.close()
+  }
 })
