@@ -1,7 +1,7 @@
 <script server>
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { highlight, highlightCli, highlightDiff } from '../../data/highlight'
+import { highlight, highlightCli } from '../../data/highlight'
 import {
   buildScoutJsonLdScript,
   corePillars,
@@ -25,7 +25,7 @@ import { subscriptionEndpoint } from '../../functions/subscription'
 
 const siteUrl = 'https://scout.stacksjs.com'
 const pageTitle = 'Scout | Keyboard launcher for Mac'
-const pageDescription = 'Scout is a free native Mac launcher with macOS 26 Liquid Glass. Open apps, run 40+ offline tools, search GitHub, revisit local clipboard history, and install packages with Pantry.'
+const pageDescription = 'Scout 1.3 is a free native Mac launcher with macOS 26 Liquid Glass. Open apps, run 40+ offline tools, expand snippets globally, chain workflows, search GitHub, revisit image & text clipboard history, and install packages with Pantry.'
 
 const minifyCss = (css: string) => css
   .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -40,43 +40,22 @@ const inlineStyles = `<style>${minifyCss(`${marketingCss}\n${homeCss}`)}</style>
 const jsonLdScript = buildScoutJsonLdScript(siteUrl, pageDescription)
 
 const heroPlatforms = [
-  { icon: 'i-hugeicons-apple', label: 'Apple Silicon macOS 15+' },
-  { icon: 'i-hugeicons-sparkles', label: 'macOS 26 Liquid Glass' },
-  { icon: 'i-hugeicons-command', label: 'Command + Space' },
-  { icon: 'i-hugeicons-package', label: 'Pantry Integration' },
-  { icon: 'i-hugeicons-github', label: 'Open Source MIT' },
+  { icon: 'i-hugeicons-apple', label: 'Apple Silicon' },
+  { icon: 'i-hugeicons-sparkles', label: 'macOS 26 Glass' },
+  { icon: 'i-hugeicons-database-02', label: 'Local SQLite' },
+  { icon: 'i-hugeicons-github', label: 'MIT Open Source' },
 ]
 
-const heroAgentEvents = heroScene.agentEvents.map((event) => {
-  const promptText = event.text ?? ''
-  const chars = Math.max(promptText.length, 1)
-  const durMs = Math.min(420, Math.max(220, chars * 12))
-  return {
-    kind: event.kind,
-    label: event.label ?? '',
-    detail: event.detail ?? '',
-    promptHtml: event.kind === 'prompt' ? highlightCli(promptText) : '',
-    diffHtml: event.kind === 'diff' && event.diff ? highlightDiff(event.diff) : '',
-    lineStyle: `--delay:${event.delayMs}ms`,
-    typeStyle: `--delay:${event.delayMs}ms;--chars:${chars};--dur:${durMs}ms`,
-  }
-})
-
-const heroDevLines = heroScene.devPane.map(line => ({
-  kind: line.kind,
-  prefix: line.prefix ?? '',
-  text: line.text,
-  html: line.kind === 'cmd' ? highlightCli(line.text) : '',
-  style: `--delay:${line.delayMs}ms`,
-}))
-
-const heroDeployLines = heroScene.deployPane.map(line => ({
-  kind: line.kind,
-  prefix: line.prefix ?? '',
-  text: line.text,
-  html: line.kind === 'cmd' ? highlightCli(line.text) : '',
-  style: `--delay:${line.delayMs}ms`,
-}))
+const themeSwatches = [
+  { name: 'Liquid Glass', bg: 'linear-gradient(135deg, #2563eb, #60a5fa)', ink: '#fff' },
+  { name: 'Scout Blue', bg: '#215ccf', ink: '#fff' },
+  { name: 'Paper', bg: '#f8fafc', ink: '#0f172a' },
+  { name: 'Slate', bg: '#1e293b', ink: '#e2e8f0' },
+  { name: 'Emerald', bg: '#059669', ink: '#fff' },
+  { name: 'Amber', bg: '#d97706', ink: '#fff' },
+  { name: 'Noir', bg: '#090d16', ink: '#f8fafc' },
+  { name: 'Graphite', bg: '#374151', ink: '#f3f4f6' },
+]
 
 const heroPhoneEvents = heroScene.phoneEvents.map(event => ({
   kind: event.kind,
@@ -240,7 +219,7 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
         <div class="hero-pitch-top">
           <a class="hero-announcement" href="/blog/introducing-scout" data-no-router>
             <span class="hero-announcement-dot" aria-hidden="true"></span>
-            <span>v1.3</span>
+            <span>v1.3.1</span>
             <span class="hero-announcement-sep" aria-hidden="true">/</span>
             <span>Liquid Glass</span>
             <i class="i-hugeicons-arrow-right-01" aria-hidden="true"></i>
@@ -264,14 +243,14 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
             <span>Apps, files, and tools.</span>
             <span>One keyboard shortcut.</span>
           </h1>
-          <p class="hero-subcopy">Free, local-first native Mac launcher with 40+ offline tools, Clipboard History, GitHub search, and Pantry.</p>
+          <p class="hero-subcopy">Free, local-first native Mac launcher with macOS 26 Liquid Glass, 40+ offline tools, inline snippets, image clipboard, workflows, GitHub OAuth, and Pantry.</p>
 
           <div class="hero-ctas">
             <a class="rex-pill rex-pill--primary" href="https://github.com/stacksjs/scout/releases/latest">
               <span class="rex-pill-disc" aria-hidden="true"><i class="i-hugeicons-arrow-down-01"></i></span>
               <span>Download for Mac</span>
             </a>
-            <a class="rex-pill rex-pill--secondary" href="/blog/introducing-scout" data-no-router>Read 1.0 post</a>
+            <a class="rex-pill rex-pill--secondary" href="/blog/introducing-scout" data-no-router>What's new in 1.3</a>
           </div>
 
           <button type="button" class="copy-trigger hero-install" data-copy="pantry install launchpad" aria-label="Copy install command: pantry install launchpad">
@@ -285,137 +264,116 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
 
           <ul class="hero-platforms" aria-label="Scout highlights">
             @foreach (heroPlatforms as platform)
-              <li title="{{ platform.label }}">
+              <li>
                 <i class="{{ platform.icon }}" aria-hidden="true"></i>
-                <span class="sr-only">{{ platform.label }}</span>
+                <span>{{ platform.label }}</span>
               </li>
             @endforeach
           </ul>
         </div>
       </div>
 
-      <div class="bento-pane hero-backdrop hero-desktop-card" aria-label="Live Scout Liquid Glass workspace showing search, instant tools, and Pantry install">
-        <div class="hero-window">
-          <div class="hero-window-bar">
-            <span class="hero-window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="hero-window-project">
-              <i class="i-hugeicons-command" aria-hidden="true"></i>
-              <strong>{{ heroScene.workspace }}</strong>
-              <span>{{ heroScene.branch }}</span>
-            </span>
-            <div class="hero-window-tabs" aria-hidden="true">
-              @foreach (heroScene.tabs as tab)
-                <span class="hero-window-tab {{ tab.active ? 'hero-window-tab--active' : '' }}">
-                  <i class="{{ tab.icon }}"></i>
-                  {{ tab.label }}
-                </span>
-              @endforeach
+      <div class="bento-pane hero-backdrop hero-desktop-card" aria-label="Live Scout 1.3 macOS 26 Liquid Glass Launcher workspace">
+        <div class="hero-menubar" aria-hidden="true">
+          <div class="hero-menubar-left">
+            <i class="i-hugeicons-apple"></i>
+            <strong>Scout</strong>
+            <span>Applications</span>
+            <span>Instant</span>
+            <span>Pantry</span>
+            <span>Workflows</span>
+          </div>
+          <div class="hero-menubar-right">
+            <span class="hero-menubar-pill">⌘ Space</span>
+            <span>Thu 9:41 AM</span>
+          </div>
+        </div>
+
+        <div class="hero-launcher">
+          <div class="hl-search">
+            <span class="hl-search-icon" aria-hidden="true"><i class="i-hugeicons-search-01"></i></span>
+            <div class="hl-query">
+              <span class="term-anim term-type" style="--delay:0ms;--chars:22;--dur:380ms">scout #215ccf ripgrep</span>
+              <span class="term-caret term-anim" aria-hidden="true"></span>
+            </div>
+            <span class="hl-mode-chip">All · Liquid Glass</span>
+            <span class="hl-esc">esc</span>
+          </div>
+
+          <div class="hl-instant term-anim term-line" style="--delay:40ms">
+            <span class="hl-swatch" aria-hidden="true"></span>
+            <div class="hl-instant-body">
+              <strong>#215ccf · Scout Royal Blue</strong>
+              <span>hsl(220, 72%, 47%) · oklch(0.49 0.19 261) · 40+ offline tools</span>
+            </div>
+            <span class="hl-badge hl-badge--ok">WCAG AA 6.4:1</span>
+            <span class="hl-kbd">⌘ Y</span>
+          </div>
+
+          <div class="hl-section-head">
+            <span>Suggested · Apps, Pantry &amp; Snippets</span>
+            <span>48 indexed · local SQLite</span>
+          </div>
+
+          <div class="hl-rows">
+            <div class="hl-row hl-row--selected term-anim term-line" style="--delay:0ms">
+              <span class="hl-app-icon hl-app-icon--cal" aria-hidden="true">24</span>
+              <div class="hl-row-body">
+                <strong>Calendar</strong>
+                <span>Application · Suggested · Frequent</span>
+              </div>
+              <span class="hl-kbd">⌘ 1</span>
+            </div>
+
+            <div class="hl-row term-anim term-line" style="--delay:60ms">
+              <span class="hl-app-icon hl-app-icon--term" aria-hidden="true">&gt;_</span>
+              <div class="hl-row-body">
+                <strong>Ghostty</strong>
+                <span>Application · Alias: term · ~/Code/Apps/scout</span>
+              </div>
+              <span class="hl-kbd">⌘ 2</span>
+            </div>
+
+            <div class="hl-row term-anim term-line" style="--delay:120ms">
+              <span class="hl-app-icon hl-app-icon--xcode" aria-hidden="true"><i class="i-hugeicons-code"></i></span>
+              <div class="hl-row-body">
+                <strong>Xcode</strong>
+                <span>Application · macOS 26 SDK · Swift 6</span>
+              </div>
+              <span class="hl-kbd">⌘ 3</span>
+            </div>
+
+            <div class="hl-row term-anim term-line" style="--delay:180ms">
+              <span class="hl-app-icon hl-app-icon--pantry" aria-hidden="true"><i class="i-hugeicons-package"></i></span>
+              <div class="hl-row-body">
+                <strong>ripgrep <em class="hl-ver">14.1.1</em></strong>
+                <span>Pantry CLI · Verified sha256 · ~/.pantry/bin/rg</span>
+              </div>
+              <span class="hl-badge hl-badge--ok">Installed</span>
+              <span class="hl-kbd">⌘ 4</span>
+            </div>
+
+            <div class="hl-row term-anim term-line" style="--delay:240ms">
+              <span class="hl-app-icon hl-app-icon--snip" aria-hidden="true"><i class="i-hugeicons-flash"></i></span>
+              <div class="hl-row-body">
+                <strong>;release</strong>
+                <span>Inline Snippet · ./buddy lint &amp;&amp; ./buddy typecheck &amp;&amp; ./buddy test</span>
+              </div>
+              <span class="hl-badge hl-badge--blue">Global</span>
+              <span class="hl-kbd">⌘ 5</span>
             </div>
           </div>
 
-          <div class="hero-window-grid">
-            <div class="hero-pane hero-pane--agent">
-              <div class="hero-pane-head">
-                <span><i class="i-hugeicons-search-01" aria-hidden="true"></i>Command + Space</span>
-                <span class="hero-pane-meta">Apple Silicon</span>
-              </div>
-
-              <div class="hero-pane-body">
-                @foreach (heroAgentEvents as event)
-                  @if (event.kind === 'prompt')
-                    <div class="term-row term-row--prompt term-anim term-line" style="{{ event.lineStyle }}">
-                      <span class="term-caret-prefix" aria-hidden="true">&gt;</span>
-                      <span class="term-anim term-type" style="{{ event.typeStyle }}">{!! event.promptHtml !!}</span>
-                    </div>
-                  @endif
-                  @if (event.kind === 'tool')
-                    <div class="term-row term-row--tool term-anim term-line" style="{{ event.lineStyle }}">
-                      <span class="term-bullet" aria-hidden="true"></span>
-                      <span class="term-call"><strong>{{ event.label }}</strong><span class="term-dim">(</span><span class="term-path">{{ event.detail }}</span><span class="term-dim">)</span></span>
-                    </div>
-                  @endif
-                  @if (event.kind === 'result')
-                    <div class="term-row term-row--sub term-anim term-line" style="{{ event.lineStyle }}">
-                      <span class="term-tree" aria-hidden="true">└</span>
-                      <span>{{ event.detail }}</span>
-                    </div>
-                  @endif
-                  @if (event.kind === 'diff')
-                    <div class="term-diff term-anim term-line" style="{{ event.lineStyle }}">{!! event.diffHtml !!}</div>
-                  @endif
-                  @if (event.kind === 'pass')
-                    <div class="term-row term-row--pass term-anim term-line" style="{{ event.lineStyle }}">
-                      <span class="term-tree" aria-hidden="true">└</span>
-                      <i class="i-hugeicons-checkmark-circle-02" aria-hidden="true"></i>
-                      <span>{{ event.detail }}</span>
-                    </div>
-                  @endif
-                  @if (event.kind === 'note')
-                    <div class="term-row term-row--note term-anim term-line" style="{{ event.lineStyle }}">
-                      <span class="term-bullet term-bullet--soft" aria-hidden="true"></span>
-                      <span>{{ event.detail }}</span>
-                    </div>
-                  @endif
-                @endforeach
-              </div>
-
-              <div class="hero-pane-input" aria-hidden="true">
-                <span class="term-status">
-                  <span class="term-pulse term-anim"></span>
-                  <span>Search already focused</span>
-                </span>
-                <div class="hero-input-box">
-                  <span>&gt;</span>
-                  <span class="term-caret term-anim"></span>
-                </div>
-              </div>
+          <div class="hl-foot" aria-hidden="true">
+            <div class="hl-foot-left">
+              <img src="/images/scout.svg" alt="" width="18" height="18">
+              <strong>Scout 1.3</strong>
+              <span>Aliases <kbd>⌘ E</kbd></span>
+              <span>Detail <kbd>⌘ Y</kbd></span>
             </div>
-
-            <div class="hero-pane-stack">
-              <div class="hero-pane hero-pane--dev">
-                <div class="hero-pane-head">
-                  <span><i class="i-hugeicons-flash" aria-hidden="true"></i>Instant Tools</span>
-                  <span class="hero-pane-meta">offline</span>
-                </div>
-                <div class="hero-pane-body">
-                  @foreach (heroDevLines as line)
-                    <div class="term-row term-row--{{ line.kind }} term-anim term-line" style="{{ line.style }}">
-                      @if (line.prefix)
-                        <span class="term-prefix">{{ line.prefix }}</span>
-                      @endif
-                      @if (line.kind === 'cmd')
-                        <span>{!! line.html !!}</span>
-                      @else
-                        <span>{{ line.text }}</span>
-                      @endif
-                    </div>
-                  @endforeach
-                </div>
-              </div>
-
-              <div class="hero-pane hero-pane--deploy">
-                <div class="hero-pane-head">
-                  <span><i class="i-hugeicons-package" aria-hidden="true"></i>Pantry Bridge</span>
-                  <span class="hero-pane-meta">Keychain</span>
-                </div>
-                <div class="hero-pane-body">
-                  @foreach (heroDeployLines as line)
-                    <div class="term-row term-row--{{ line.kind }} term-anim term-line" style="{{ line.style }}">
-                      @if (line.prefix)
-                        <span class="term-prefix">{{ line.prefix }}</span>
-                      @endif
-                      @if (line.kind === 'ok')
-                        <i class="i-hugeicons-tick-02" aria-hidden="true"></i>
-                      @endif
-                      @if (line.kind === 'cmd')
-                        <span>{!! line.html !!}</span>
-                      @else
-                        <span>{{ line.text }}</span>
-                      @endif
-                    </div>
-                  @endforeach
-                </div>
-              </div>
+            <div class="hl-foot-right">
+              <span>Favorite <kbd>⌘ D</kbd></span>
+              <span class="hl-open-btn">Open ↵</span>
             </div>
           </div>
         </div>
@@ -437,35 +395,60 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
         </label>
       </div>
 
-      <div class="bento-pane hero-backdrop hero-phone-card" aria-label="Synchronized Scout live inspector companion panel">
-        <div class="hero-phone">
-          <div class="hero-phone-status" aria-hidden="true">
-            <span>Scout Inspector</span>
-            <span class="hero-phone-pill">Cmd+Y</span>
-          </div>
-
-          <div class="hero-phone-header">
-            <img src="/images/scout.svg" alt="" width="24" height="24">
-            <div>
-              <strong>Quick Preview</strong>
-              <span>Liquid Glass · Local SQLite</span>
+      <div class="bento-pane hero-backdrop hero-phone-card" aria-label="Scout Companion iPhone app synced over encrypted local network">
+        <div class="hero-iphone">
+          <div class="hero-iphone-screen">
+            <div class="ios-statusbar" aria-hidden="true">
+              <span class="ios-time">09:41</span>
+              <span class="ios-island"></span>
+              <span class="ios-indicators">
+                <i class="i-hugeicons-wifi-01"></i>
+                <span class="ios-battery"><i></i></span>
+              </span>
             </div>
-          </div>
 
-          <div class="hero-phone-stream">
-            @foreach (heroPhoneEvents as event)
-              <div class="phone-event phone-event--{{ event.kind }} term-anim term-line" style="{{ event.style }}">
-                @if (event.label)
-                  <strong>{{ event.label }}</strong>
-                @endif
-                <span>{{ event.detail }}</span>
+            <div class="ios-navbar">
+              <div class="ios-nav-title">
+                <img src="/images/scout.svg" alt="" width="22" height="22">
+                <div>
+                  <strong>Scout Companion</strong>
+                  <span><i class="ios-live-dot" aria-hidden="true"></i>MacBook Pro · LAN</span>
+                </div>
               </div>
-            @endforeach
-          </div>
+              <span class="ios-enc-pill">E2E</span>
+            </div>
 
-          <div class="hero-phone-bar" aria-hidden="true">
-            <span>⌘ Space · Ready</span>
-            <span class="term-caret term-anim"></span>
+            <div class="ios-swatch-card term-anim term-line" style="--delay:40ms">
+              <span class="ios-swatch-dot" aria-hidden="true"></span>
+              <div>
+                <strong>#215ccf · Synced from Mac</strong>
+                <span>oklch(0.49 0.19 261) · Tap to copy</span>
+              </div>
+            </div>
+
+            <div class="ios-actions-grid" aria-hidden="true">
+              <span class="ios-action-tile"><i class="i-hugeicons-computer-terminal-01"></i>Ghostty</span>
+              <span class="ios-action-tile"><i class="i-hugeicons-workflow-square-06"></i>Release</span>
+              <span class="ios-action-tile"><i class="i-hugeicons-clipboard"></i>Clipboard</span>
+              <span class="ios-action-tile"><i class="i-hugeicons-package"></i>Pantry</span>
+            </div>
+
+            <div class="hero-phone-stream">
+              @foreach (heroPhoneEvents as event)
+                <div class="phone-event phone-event--{{ event.kind }} term-anim term-line" style="{{ event.style }}">
+                  @if (event.label)
+                    <strong>{{ event.label }}</strong>
+                  @endif
+                  <span>{{ event.detail }}</span>
+                </div>
+              @endforeach
+            </div>
+
+            <div class="ios-command-bar" aria-hidden="true">
+              <span class="ios-cmd-input">⌘ Trigger on Mac...</span>
+              <span class="ios-cmd-key">↵</span>
+            </div>
+            <div class="ios-homebar" aria-hidden="true"></div>
           </div>
         </div>
       </div>
@@ -778,6 +761,14 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
             @endif
 
             @if (cell.visual === 'capabilities')
+              <span class="bento-themes" aria-hidden="true">
+                @foreach (themeSwatches as swatch)
+                  <span class="bento-theme-chip">
+                    <i class="bento-theme-dot" style="background:{{ swatch.bg }}"></i>
+                    <span>{{ swatch.name }}</span>
+                  </span>
+                @endforeach
+              </span>
               <span class="bento-caps" aria-hidden="true">
                 @foreach (cell.capabilities as capability)
                   <span><i class="i-hugeicons-tick-02"></i>{{ capability }}</span>
@@ -914,10 +905,10 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
 
       <a class="bento-pane spotlight-card rise" href="/blog/introducing-scout" data-no-router>
         <span class="spotlight-text">
-          <strong>Scout 1.0: Opening up our Mac launcher</strong>
-          <span>Read why we built a keyboard-first native launcher with Stacks, stx, and Craft, and how local usage, Pantry, and Liquid Glass fit together.</span>
+          <strong>Scout 1.0 &amp; 1.3: Liquid Glass, Workflows, Inline Snippets, and Companion</strong>
+          <span>Read why we built a keyboard-first native Mac launcher with Stacks, stx, and Craft, plus everything shipped in Scout 1.3.</span>
         </span>
-        <span class="spotlight-cta">Read the launch post<i class="i-hugeicons-arrow-right-01" aria-hidden="true"></i></span>
+        <span class="spotlight-cta">Read the launch &amp; 1.3 post<i class="i-hugeicons-arrow-right-01" aria-hidden="true"></i></span>
       </a>
     </section>
 
