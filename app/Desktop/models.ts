@@ -1,3 +1,5 @@
+import AiAllowanceEntry from '../Models/AiAllowanceEntry'
+import AiSubscription from '../Models/AiSubscription'
 import AppPreference from '../Models/AppPreference'
 import CatalogPackage from '../Models/CatalogPackage'
 import ClipboardEntry from '../Models/ClipboardEntry'
@@ -20,4 +22,4 @@ import Workflow from '../Models/Workflow'
  * A model missing from here has no table and no generated endpoints, and the interface calling for it fails at the
  * first request. Nothing about the model itself says so, which is why the list is asserted rather than trusted.
  */
-export const models = { AppPreference, CatalogPackage, ClipboardEntry, Command, CompanionDevice, ExchangeRate, Extension, LaunchRecord, LauncherActivity, LauncherUsageDay, PantryInstallation, SearchFolder, Theme, UsageRecordingPeriod, Workflow }
+export const models = { AiAllowanceEntry, AiSubscription, AppPreference, CatalogPackage, ClipboardEntry, Command, CompanionDevice, ExchangeRate, Extension, LaunchRecord, LauncherActivity, LauncherUsageDay, PantryInstallation, SearchFolder, Theme, UsageRecordingPeriod, Workflow }

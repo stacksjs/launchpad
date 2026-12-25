@@ -21,7 +21,7 @@ test('the registry serves the endpoints the interface asks for', async () => {
   openNativeDatabase({ path: ':memory:', models })
   const api = createNativeModelApi({ models, authorize: () => true })
   // Each of these is fetched by name in `resources/views/launcher.stx`.
-  for (const uri of ['commands', 'launch-records', 'clipboard-entries', 'preferences', 'themes', 'extensions', 'exchange-rates', 'search-folders', 'workflows', 'companion-devices', 'activity-events', 'usage-days', 'usage-periods', 'pantry-installations']) {
+  for (const uri of ['commands', 'launch-records', 'clipboard-entries', 'preferences', 'themes', 'extensions', 'exchange-rates', 'search-folders', 'workflows', 'companion-devices', 'ai-subscriptions', 'ai-allowance-entries', 'activity-events', 'usage-days', 'usage-periods', 'pantry-installations']) {
     const response = await api(new Request(`http://launchpad.test/api/${uri}`))
     expect(response, `/api/${uri} is not served`).not.toBeNull()
     expect(response!.status, `/api/${uri}`).toBe(200)

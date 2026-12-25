@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { releaseOrm } from '@stacksjs/query-builder'
 import { createNativeModelApi, openNativeDatabase } from '@stacksjs/orm/native'
+import AiAllowanceEntry from '../app/Models/AiAllowanceEntry'
+import AiSubscription from '../app/Models/AiSubscription'
 import AppPreference from '../app/Models/AppPreference'
 import CatalogPackage from '../app/Models/CatalogPackage'
 import ClipboardEntry from '../app/Models/ClipboardEntry'
@@ -22,7 +24,7 @@ import Workflow from '../app/Models/Workflow'
 
 // The models every earlier release shipped. Newer releases add tables; they never change or remove these.
 const previous = { Command, LaunchRecord, ClipboardEntry, AppPreference, LauncherActivity, LauncherUsageDay, UsageRecordingPeriod, PantryInstallation, CatalogPackage }
-const current = { ...previous, CompanionDevice, ExchangeRate, Extension, SearchFolder, Theme, Workflow }
+const current = { ...previous, AiAllowanceEntry, AiSubscription, CompanionDevice, ExchangeRate, Extension, SearchFolder, Theme, Workflow }
 
 test('a database from the previous release upgrades in place and keeps every row', async () => {
   const root = mkdtempSync(join(tmpdir(), 'launchpad-upgrade-'))
@@ -50,6 +52,8 @@ test('a database from the previous release upgrades in place and keeps every row
       await ExchangeRate.create({ currency: 'USD', perEuro: 1.1, publishedAt: 1, fetchedAt: 2 })
       expect(await ExchangeRate.count()).toBe(1)
       expect((await post('exchange-rates', { currency: 'GBP', perEuro: 0.8 }))?.status).toBe(405)
+      expect((await post('ai-subscriptions', { accountKey: 'local', planId: 'pro' }))?.status).toBe(405)
+      expect((await post('ai-allowance-entries', { requestId: 'forged-req', periodStart: 1, periodEnd: 2, planId: 'pro', status: 'settled' }))?.status).toBe(405)
     }
     finally {
       releaseOrm()
