@@ -102,6 +102,7 @@ const filesApi = createFilesApi(createFileSearch(), {
 })
 const folderWarmupTimer = setTimeout(() => {
   void folderIndexer.reindex().catch(console.error)
+  void snippetExpander.sync().catch(console.error)
   void companionBridge.syncServer().catch(console.error)
 }, 1500)
 folderWarmupTimer.unref()

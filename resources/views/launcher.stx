@@ -18,7 +18,7 @@ import { scoutMark } from '../functions/scout-brand'
 import { suggestedResults } from '../functions/suggestions'
 import { iconPrefetchPaths, createIconPrefetcher, decodeApplicationIcon } from '../functions/application-icons'
 import { calculate } from '../functions/calculator'
-import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, restoreClipboardMedia, pasteIntoFrontmost, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, previewWithQuickLook, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder, chooseDestinationFolder, grantSearchFolder, revokeSearchFolder, exportWorkflowToFile, importWorkflowFromFile, notifyUser } from '../functions/native'
+import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, restoreClipboardMedia, pasteIntoFrontmost, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, previewWithQuickLook, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder, chooseDestinationFolder, grantSearchFolder, revokeSearchFolder, exportWorkflowToFile, importWorkflowFromFile, notifyUser, createInlineKeystrokeBridge } from '../functions/native'
 import { bookmarkBrowsers, bookmarkResults } from '../functions/bookmarks'
 import { selectionActions } from '../functions/selection'
 import type { Selection } from '../functions/selection'
@@ -277,7 +277,11 @@ const commandOutputMode = state<ShellOutputMode>('show')
 const commandExpandKeyword = state('')
 const commandAutoExpand = state(false)
 const expansionSettings = state(defaultSnippetExpansionSettings)
-const expansionStatus = state({ available: true, sandboxed: false, accessibilityGranted: false, enabled: false, activeCount: 0, running: false })
+const expansionStatus = state({ available: true, sandboxed: false, accessibilityGranted: false, enabled: false, activeCount: 0, running: false, bridgeAvailable: false, bridgeActive: false, bridgeMode: 'unavailable', bridgeReason: '', secureInputActive: false, lastExpansionMs: null as number | null })
+const inlineKeystrokeBridge = createInlineKeystrokeBridge(
+  payload => api('snippet-expansion/keystroke', 'POST', payload).catch(() => ({ expanded: false })),
+  bridgeState => api('snippet-expansion/bridge-state', 'POST', bridgeState).then(() => {}, () => {}),
+)
 const companionStatus = state<{ available: boolean, sandboxed: boolean, enabled: boolean, running: boolean, port: number, localAddresses: string[], macName: string, pairingCode: string, pairingExpiresAt: number, allowedCommandIds: number[], devices: { id: number, deviceId: string, name: string, lastSeenAt: number }[] }>({
   available: true,
   sandboxed: false,
@@ -1355,6 +1359,8 @@ async function refreshSnippetExpansion() {
   try {
     const data = await api('snippet-expansion/status')
     if (data) {
+      const shouldRun = Boolean(data.available && !data.sandboxed && data.enabled && data.accessibilityGranted && Number(data.activeCount ?? 0) > 0)
+      const bridgeState = await inlineKeystrokeBridge.sync(shouldRun)
       expansionStatus.set({
         available: Boolean(data.available),
         sandboxed: Boolean(data.sandboxed),
@@ -1362,6 +1368,12 @@ async function refreshSnippetExpansion() {
         enabled: Boolean(data.enabled),
         activeCount: Number(data.activeCount ?? 0),
         running: Boolean(data.running),
+        bridgeAvailable: Boolean(data.bridgeAvailable || bridgeState.available),
+        bridgeActive: Boolean(data.bridgeActive || (shouldRun && bridgeState.active)),
+        bridgeMode: String(bridgeState.available ? bridgeState.mode : (data.bridgeMode || 'unavailable')),
+        bridgeReason: String(bridgeState.reason || data.bridgeReason || ''),
+        secureInputActive: Boolean(data.secureInputActive),
+        lastExpansionMs: typeof data.lastExpansionMs === 'number' ? data.lastExpansionMs : null,
       })
       expansionSettings.set(readSnippetExpansionSettings(JSON.stringify({ enabled: data.enabled, prefix: data.prefix, suffix: data.suffix })))
     }
@@ -2758,7 +2770,7 @@ function measureGrid() {
 effect(() => { if (gridMode()) void nextTick(measureGrid) })
 const onWindowResize = () => { measureLargeType(); if (gridMode()) measureGrid() }
 globalThis.addEventListener?.('resize', onWindowResize)
-onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcuts(); stopSelectionService(); globalThis.removeEventListener?.('resize', onWindowResize) })
+onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcuts(); stopSelectionService(); void inlineKeystrokeBridge.stop(); globalThis.removeEventListener?.('resize', onWindowResize) })
 </script>
 
 <main class="flex flex-col w-full" aria-label="Scout">
@@ -3136,7 +3148,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <p class="help">Snippets are always copied. This also types Command V into the previous app, which needs the Accessibility permission. Snippets can use {date}, {time}, {datetime}, {weekday}, {month}, {day}, {year}, {iso}, {timestamp}, {uuid} and {clipboard}.</p>
         <h2 class="mt-5">Inline snippet expansion (Direct download only)</h2>
         <label class="toggle-row"><input type="checkbox" role="switch" :disabled="!expansionStatus().available" :checked="expansionSettings().enabled" @change="saveSnippetExpansion({ enabled: $event.target.checked })"> Expand snippet keywords as you type in any app</label>
-        <p class="help">{{ expansionStatus().sandboxed ? 'Unavailable in sandboxed Mac App Store builds.' : 'Off until chosen, both globally and per snippet. Nothing you type is ever recorded, logged, or stored — matching happens strictly in memory against your enabled snippet keywords using the Accessibility permission.' }}</p>
+        <p class="help">{{ expansionStatus().sandboxed ? 'Unavailable in sandboxed Mac App Store builds.' : 'Off until chosen, both globally and per snippet. Nothing you type is ever recorded, logged, or stored. Matching happens strictly in memory against your enabled snippet keywords using the Accessibility permission.' }}</p>
         <div :if="expansionStatus().available" class="flex gap-3 items-center mt-2">
           <label for="expand-prefix">Prefix</label>
           <select id="expand-prefix" :value="expansionSettings().prefix" @change="saveSnippetExpansion({ prefix: $event.target.value })">
@@ -3149,7 +3161,8 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
             <option value=";">;</option>
           </select>
         </div>
-        <p :if="expansionStatus().available" class="mt-2 help">{{ expansionStatus().accessibilityGranted ? 'Accessibility granted' : 'Accessibility permission required' }} · {{ plural(expansionStatus().activeCount, 'active snippet') }}</p>
+        <p :if="expansionStatus().available" class="mt-2 help">{{ expansionStatus().accessibilityGranted ? 'Accessibility granted' : 'Accessibility permission required' }} · {{ plural(expansionStatus().activeCount, 'active snippet') }} · {{ expansionStatus().bridgeActive ? 'Craft CGEventTap active' : (expansionStatus().bridgeAvailable ? 'Craft CGEventTap standby' : 'Craft CGEventTap runtime bridge pending') }}</p>
+        <div :if="expansionStatus().available && !expansionStatus().accessibilityGranted" class="flex gap-3 items-center mt-1"><button type="button" class="text-action" @click="openPrivacySettings('accessibility')">Open Accessibility settings</button></div>
         <h2 class="mt-5">Shell commands (Direct download only)</h2>
         <label class="toggle-row"><input type="checkbox" role="switch" :disabled="!shellStatus().available" :checked="shellStatus().enabled" @change="toggleShellCommands($event.target.checked)"> Allow saved shell commands</label>
         <p class="help">{{ shellStatus().sandboxed ? 'Unavailable in sandboxed Mac App Store builds.' : 'Off by default. Only saved, reviewed commands can run; {query} arguments are POSIX single-quoted and destructive commands ask before running.' }}</p>

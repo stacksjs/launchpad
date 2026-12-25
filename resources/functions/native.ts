@@ -20,6 +20,8 @@ import type { ShortcutHolder } from './shortcuts'
 import { runSystemPlan } from './system-commands'
 import { scoutTrayIcon } from './scout-brand'
 import { windowFocusScript } from './windows'
+import { createKeystrokeBridgeController, detectCraftKeystrokeTap } from './keystroke-bridge'
+import type { KeystrokeBridgeStatus, KeystrokeForwardPayload } from './keystroke-bridge'
 
 export { nativeWindow, nativeAutoLaunch, clipboard, shell, windowEvents, menu, standardMenus }
 
@@ -392,4 +394,16 @@ export async function captureClipboard(): Promise<string> {
   if (decision === 'empty') throw new Error('There is no text on the clipboard, or macOS has denied access.')
   if (decision === 'too-large') throw new Error('Clipboard text is too large to save.')
   return content
+}
+
+/** Connect the opt-in Craft native CGEventTap bridge when present in a direct-download runtime. */
+export function createInlineKeystrokeBridge(
+  dispatch: (payload: KeystrokeForwardPayload) => Promise<{ expanded?: boolean } | void>,
+  reportState?: (state: KeystrokeBridgeStatus) => Promise<void> | void,
+) {
+  return createKeystrokeBridgeController({
+    adapter: detectCraftKeystrokeTap(),
+    dispatch,
+    reportState,
+  })
 }
