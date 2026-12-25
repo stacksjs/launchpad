@@ -50,7 +50,7 @@ const heroPlatforms = [
 const heroAgentEvents = heroScene.agentEvents.map((event) => {
   const promptText = event.text ?? ''
   const chars = Math.max(promptText.length, 1)
-  const durMs = Math.min(900, Math.max(320, chars * 16))
+  const durMs = Math.min(420, Math.max(220, chars * 12))
   return {
     kind: event.kind,
     label: event.label ?? '',
@@ -204,6 +204,16 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
         <a href="#setup">FAQ</a>
         <a href="/blog" data-no-router>Blog</a>
         <a href="https://github.com/stacksjs/scout">GitHub <i class="i-hugeicons-arrow-up-right-01" aria-hidden="true"></i></a>
+        <div class="theme-toggle theme-toggle--compact" role="group" aria-label="Color theme">
+          <button type="button" data-t="light" aria-pressed="true" aria-label="Light theme">
+            <i class="i-hugeicons-sun-03" aria-hidden="true"></i>
+            <span>Light</span>
+          </button>
+          <button type="button" data-t="dark" aria-pressed="false" aria-label="Dark theme">
+            <i class="i-hugeicons-moon-02" aria-hidden="true"></i>
+            <span>Dark</span>
+          </button>
+        </div>
         <a href="https://github.com/stacksjs/scout/releases/latest" class="nav-cta">Download for Mac</a>
       </nav>
 
@@ -230,11 +240,21 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
         <div class="hero-pitch-top">
           <a class="hero-announcement" href="/blog/introducing-scout" data-no-router>
             <span class="hero-announcement-dot" aria-hidden="true"></span>
-            <span>Open source</span>
+            <span>v1.3</span>
             <span class="hero-announcement-sep" aria-hidden="true">/</span>
-            <span>Liquid Glass &amp; v1.3</span>
+            <span>Liquid Glass</span>
             <i class="i-hugeicons-arrow-right-01" aria-hidden="true"></i>
           </a>
+          <div class="theme-toggle theme-toggle--compact" role="group" aria-label="Color theme">
+            <button type="button" data-t="light" aria-pressed="true" aria-label="Light theme">
+              <i class="i-hugeicons-sun-03" aria-hidden="true"></i>
+              <span>Light</span>
+            </button>
+            <button type="button" data-t="dark" aria-pressed="false" aria-label="Dark theme">
+              <i class="i-hugeicons-moon-02" aria-hidden="true"></i>
+              <span>Dark</span>
+            </button>
+          </div>
         </div>
 
         <div class="hero-pitch-main">
@@ -244,6 +264,7 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
             <span>Apps, files, and tools.</span>
             <span>One keyboard shortcut.</span>
           </h1>
+          <p class="hero-subcopy">Free, local-first native Mac launcher with 40+ offline tools, Clipboard History, GitHub search, and Pantry.</p>
 
           <div class="hero-ctas">
             <a class="rex-pill rex-pill--primary" href="https://github.com/stacksjs/scout/releases/latest">
@@ -1004,17 +1025,16 @@ const homeFaqs = scoutFaqs.map((faq, i) => ({
       <a href="https://github.com/stacksjs/scout/issues">Issues</a>
       <a href="https://github.com/stacksjs/scout/issues/new">Report an issue</a>
     </nav>
+    <div class="theme-toggle" role="group" aria-label="Color theme">
+      <button type="button" data-t="light" aria-pressed="true">
+        <i class="i-hugeicons-sun-03" aria-hidden="true"></i>
+        <span>Light</span>
+      </button>
+      <button type="button" data-t="dark" aria-pressed="false">
+        <i class="i-hugeicons-moon-02" aria-hidden="true"></i>
+        <span>Dark</span>
+      </button>
+    </div>
   </footer>
-
-  <div class="theme-toggle" role="group" aria-label="Color theme">
-    <button type="button" data-t="light" aria-pressed="true">
-      <i class="i-hugeicons-sun-03" aria-hidden="true"></i>
-      <span>Light</span>
-    </button>
-    <button type="button" data-t="dark" aria-pressed="false">
-      <i class="i-hugeicons-moon-02" aria-hidden="true"></i>
-      <span>Dark</span>
-    </button>
-  </div>
 </body>
 </html>

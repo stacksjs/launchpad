@@ -48,12 +48,12 @@ export const heroScene: HeroScene = {
     { label: 'Pantry', icon: 'i-hugeicons-package' },
   ],
   agentEvents: [
-    { kind: 'prompt', delayMs: 80, text: 'pantry install ripgrep' },
-    { kind: 'tool', delayMs: 520, label: 'Search', detail: 'Apps · Instant · Pantry' },
-    { kind: 'result', delayMs: 820, detail: 'ripgrep 14.1.1 · CLI tool' },
+    { kind: 'prompt', delayMs: 0, text: 'pantry install ripgrep' },
+    { kind: 'tool', delayMs: 0, label: 'Search', detail: 'Apps · Instant · Pantry' },
+    { kind: 'result', delayMs: 60, detail: 'ripgrep 14.1.1 · CLI tool' },
     {
       kind: 'diff',
-      delayMs: 1120,
+      delayMs: 140,
       diff: [
         { line: 8, kind: 'ctx', code: 'window: {' },
         { line: 9, kind: 'del', code: '  transparent: false,' },
@@ -61,28 +61,28 @@ export const heroScene: HeroScene = {
         { line: 11, kind: 'ctx', code: '},' },
       ],
     },
-    { kind: 'pass', delayMs: 1760, detail: '40+ offline tools · 0 network calls' },
-    { kind: 'prompt', delayMs: 2140, text: 'open ~/Projects/scout' },
-    { kind: 'note', delayMs: 2620, detail: 'Focused in 14ms · local SQLite ranking' },
+    { kind: 'pass', delayMs: 280, detail: '40+ offline tools · 0 network calls' },
+    { kind: 'prompt', delayMs: 400, text: 'open ~/Projects/scout' },
+    { kind: 'note', delayMs: 560, detail: 'Focused in 14ms · local SQLite ranking' },
   ],
   devPane: [
-    { kind: 'cmd', delayMs: 220, prefix: '⌘', text: '#215ccf' },
-    { kind: 'ready', delayMs: 640, text: 'hsl(220, 72%, 47%)' },
-    { kind: 'url', delayMs: 980, prefix: 'rgb', text: '33, 92, 207' },
-    { kind: 'hmr', delayMs: 1480, prefix: 'cron', text: 'Mon 09:00 local' },
-    { kind: 'ok', delayMs: 1960, text: 'WCAG AA 6.4:1 pass' },
+    { kind: 'cmd', delayMs: 0, prefix: '⌘', text: '#215ccf' },
+    { kind: 'ready', delayMs: 0, text: 'hsl(220, 72%, 47%)' },
+    { kind: 'url', delayMs: 80, prefix: 'rgb', text: '33, 92, 207' },
+    { kind: 'hmr', delayMs: 200, prefix: 'cron', text: 'Mon 09:00 local' },
+    { kind: 'ok', delayMs: 340, text: 'WCAG AA 6.4:1 pass' },
   ],
   deployPane: [
-    { kind: 'cmd', delayMs: 360, prefix: '$', text: 'pantry install ripgrep' },
-    { kind: 'ok', delayMs: 1320, text: 'verified sha256 digest' },
-    { kind: 'ok', delayMs: 1840, text: 'linked ~/.pantry/bin/rg' },
-    { kind: 'url', delayMs: 2420, prefix: 'ok', text: 'ready in Scout All tab' },
+    { kind: 'cmd', delayMs: 0, prefix: '$', text: 'pantry install ripgrep' },
+    { kind: 'ok', delayMs: 120, text: 'verified sha256 digest' },
+    { kind: 'ok', delayMs: 260, text: 'linked ~/.pantry/bin/rg' },
+    { kind: 'url', delayMs: 420, prefix: 'ok', text: 'ready in Scout All tab' },
   ],
   phoneEvents: [
-    { kind: 'info', delayMs: 300, label: 'Clipboard · 12s ago', detail: 'https://scout.stacksjs.com' },
-    { kind: 'diff-mini', delayMs: 920, label: 'Color Swatch', detail: '#215ccf -> rgba(33,92,207,1)' },
-    { kind: 'pass', delayMs: 1620, label: 'Pantry Job', detail: 'ripgrep installed · 0.8s' },
-    { kind: 'live', delayMs: 2340, label: 'GitHub · PR #36', detail: 'Rex marketing page ready' },
+    { kind: 'info', delayMs: 0, label: 'Clipboard · 12s ago', detail: 'https://scout.stacksjs.com' },
+    { kind: 'diff-mini', delayMs: 80, label: 'Color Swatch', detail: '#215ccf -> rgba(33,92,207,1)' },
+    { kind: 'pass', delayMs: 240, label: 'Pantry Job', detail: 'ripgrep installed · 0.8s' },
+    { kind: 'live', delayMs: 420, label: 'GitHub · PR #36', detail: 'Rex marketing page ready' },
   ],
 }
 
@@ -477,9 +477,13 @@ export const scoutBentoFeatures: readonly BentoFeature[] = [
     codeFile: 'instant.queries',
     code: `#215ccf              // hex, rgb, hsl, shades
 24% off 189          // 143.64 (Tab chains)
+100 usd to eur       // live local conversion
+72 f to c            // 22.22 C
 cron 0 9 * * 1       // Mondays at 09:00
 chmod 755            // rwxr-xr-x
 10.0.0.0/24          // 254 usable hosts
+jwt eyJhbGciOi...    // header + payload decoded
+base64 hello scout   // aGVsbG8gc2NvdXQ=
 uuid                 // v4 copied on Enter`,
     command: 'Cmd+Y inspect detail',
     href: '#dx',
@@ -518,6 +522,8 @@ uuid                 // v4 copied on Enter`,
       'Custom Hex Tokens',
       'Reduced Transparency',
       'Font & Size Controls',
+      'Per-Window Contrast',
+      'Instant Dark / Light',
       'JSON Import / Export',
     ],
     command: 'Settings -> Appearance',
