@@ -1,5 +1,37 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/launchpad/compare/v1.3.1...v1.3.2)
+
+## ✨ Features
+
+- **theme**: add Rex 41-theme catalog to Scout Appearance settings ([25341a2](https://github.com/stacksjs/scout/commit/25341a2)) _(by Chris Breuer)_
+- **permissions**: wire Rex permission cards into palette and Settings ([390df66](https://github.com/stacksjs/scout/commit/390df66)) _(by Chris Breuer)_
+- **permissions**: add Rex permission card model and targetApp context ([376773e](https://github.com/stacksjs/scout/commit/376773e)) _(by Chris Breuer)_
+- **ai**: add remaining-usage meter, consent, and plan Settings UI ([772a8e9](https://github.com/stacksjs/scout/commit/772a8e9)) _(by Chris Breuer)_
+- **ai**: add reset periods, StoreKit catalog, and allowance API ([09944a0](https://github.com/stacksjs/scout/commit/09944a0)) _(by Chris Breuer)_
+- **ai**: add Stacks native AI subscription and allowance models ([e192e28](https://github.com/stacksjs/scout/commit/e192e28)) _(by Chris Breuer)_
+- **site**: redesign Scout blog UI and polish marketing hero and navigation ([09a9c86](https://github.com/stacksjs/scout/commit/09a9c86)) _(by Chris Breuer)_
+- **github**: wire Device Flow OAuth onboarding and Keychain session ([c4aa02a](https://github.com/stacksjs/scout/commit/c4aa02a)) _(by Chris Breuer)_
+- **github**: add secretless Device Flow OAuth and loopback proxy ([8e6922a](https://github.com/stacksjs/scout/commit/8e6922a)) _(by Chris Breuer)_
+- **snippets**: wire Craft keystroke bridge lifecycle and Settings UI ([c33e6ce](https://github.com/stacksjs/scout/commit/c33e6ce)) _(by Chris Breuer)_
+- **snippets**: add Craft CGEventTap bridge contract and keystroke API ([2b1b701](https://github.com/stacksjs/scout/commit/2b1b701)) _(by Chris Breuer)_
+
+## 🐛 Bug Fixes
+
+- **deploy**: purge Cloudflare edge cache for scout.stacksjs.com ([b1d5011](https://github.com/stacksjs/scout/commit/b1d5011)) _(by Chris Breuer)_
+
+## ⚡ Performance Improvements
+
+- **site**: defer below-the-fold layout with content-visibility ([82f2fd1](https://github.com/stacksjs/scout/commit/82f2fd1)) _(by Chris Breuer)_
+
+## 🔧 Chores
+
+- release v1.3.2 ([891b4ec](https://github.com/stacksjs/scout/commit/891b4ec)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/scout/compare/v1.3.0...v1.3.1)
 
 ## ✨ Features
