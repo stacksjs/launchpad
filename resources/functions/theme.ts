@@ -1,3 +1,5 @@
+import { resolveRexTheme } from './rex-themes'
+
 /**
  * The palette draws every colour from a CSS custom property on `:root`, with a dark override. A theme is that same set
  * of names carrying values of someone's choosing, so applying one means setting those properties rather than swapping a
@@ -168,13 +170,15 @@ export function builtInThemeById(id: string): Theme | null {
   return builtInThemes.find(entry => entry.id === id)?.theme ?? null
 }
 
-/** Resolves a stored preference id against built-in presets first, then user-saved themes, falling back to Scout. */
+/** Resolves a stored preference id against built-in presets, the 41-theme Rex catalog, then user-saved themes. */
 export function resolveThemeSelection(
   id: string,
   saved: readonly { id?: unknown, name?: unknown, light?: unknown, dark?: unknown, font?: unknown }[],
 ): Theme {
   const preset = builtInThemeById(id)
   if (preset) return preset
+  const rex = resolveRexTheme(id, defaultFont)
+  if (rex) return rex
   const row = saved.find(item => String(item.id) === id)
   return row ? readStoredTheme(row) : builtInTheme
 }

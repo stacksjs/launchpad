@@ -36,6 +36,7 @@ import { systemCommand, systemCommandResults } from '../functions/system-command
 import { extensionResults, parseExtension, sampleManifest } from '../functions/extensions'
 import { createLatest } from '../functions/sources'
 import { builtInTheme, builtInThemes, parseThemeDocument, readStoredTheme, readThemeFont, resolveThemeSelection, serializeTheme, themeFontVariables, themeTokens, themeVariables } from '../functions/theme'
+import { isRexThemeId, parseRexThemeSelection, rexCatalogCount, rexDarkSwatches, rexLightSwatches, selectRexPaletteId } from '../functions/rex-themes'
 import { formatShortcut, launcherShortcut, normalizeShortcut, shortcutError, shortcutFromEvent } from '../functions/shortcuts'
 import { largeTypeFontSize, largeTypeText, minLargeTypeSize } from '../functions/large-type'
 import { detailFor, detailOutline, detailStats, parseInline, parseTaskItem } from '../functions/detail'
@@ -321,6 +322,16 @@ const tokenLabel = token => token.replace(/-/g, ' ').replace(/^./, letter => let
 const selectedThemeId = state('')
 const currentThemeId = () => selectedThemeId()
 const customThemeSelected = derived(() => savedThemes().some(row => String(row.id) === currentThemeId()))
+const activeRexPair = derived(() => parseRexThemeSelection(currentThemeId()))
+const rexThemeFilter = state('')
+const filteredRexLight = derived(() => {
+  const term = rexThemeFilter().trim().toLowerCase()
+  return term ? rexLightSwatches.filter(item => item.name.toLowerCase().includes(term) || item.id.includes(term)) : rexLightSwatches
+})
+const filteredRexDark = derived(() => {
+  const term = rexThemeFilter().trim().toLowerCase()
+  return term ? rexDarkSwatches.filter(item => item.name.toLowerCase().includes(term) || item.id.includes(term)) : rexDarkSwatches
+})
 const colorMode = useColorMode({ initialMode: 'system', storageKey: 'launchpad.appearance' })
 const historyEnabled = state(false)
 const historyDays = state(7)
@@ -1151,6 +1162,10 @@ async function chooseTheme(id) {
     batch(() => { selectedThemeId.set(previousId); activeTheme.set(previous) })
     fail(reason)
   }
+}
+async function chooseRexTheme(scheme: 'light' | 'dark', paletteId: string) {
+  const nextId = selectRexPaletteId(currentThemeId(), scheme, paletteId)
+  await chooseTheme(nextId)
 }
 async function saveTheme() {
   saving.set(true)
@@ -3380,7 +3395,8 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       </button>
     </div>
     <div :if="!themeEditor()" class="setting-actions">
-      <select aria-label="Theme" :value="currentThemeId()" @change="chooseTheme($event.target.value)">
+      <select aria-label="Theme" :value="isRexThemeId(currentThemeId()) ? '__rex__' : currentThemeId()" @change="$event.target.value !== '__rex__' && chooseTheme($event.target.value)">
+        <option :if="isRexThemeId(currentThemeId())" value="__rex__">Rex · {{ activeTheme().name }}</option>
         <option :for="(preset, index) in builtInThemes" :key="preset.id" :value="preset.id">{{ preset.theme.name }}</option>
         <option :for="(row, index) in savedThemes()" :key="row.id" :value="String(row.id)">{{ row.name }}</option>
       </select>
@@ -3389,6 +3405,48 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <button :if="customThemeSelected()" type="button" class="text-action" @click="startTheme(savedThemes().find(row => String(row.id) === currentThemeId()))">Edit</button>
         <button :if="customThemeSelected()" type="button" class="danger-button" @click="deleteTheme(currentThemeId())">Delete</button>
       </div>
+    </div>
+    <div :if="!themeEditor()" class="rex-catalog">
+      <div class="rex-catalog-head">
+        <div>
+          <h2>Rex theme catalog ({{ rexCatalogCount }})</h2>
+          <p class="help">Pick independent Light and Dark palettes from the shared Rex catalog.</p>
+        </div>
+        <input class="rex-catalog-search" type="search" x-model="rexThemeFilter" placeholder="Filter themes..." aria-label="Filter Rex themes" spellcheck="false">
+      </div>
+      <div :if="filteredRexLight().length" class="rex-catalog-group">
+        <span class="rex-catalog-label">Light themes ({{ filteredRexLight().length }})</span>
+        <div class="rex-swatch-grid" role="group" aria-label="Rex light themes">
+          <button :for="swatch in filteredRexLight()" :key="swatch.id" type="button" :class="activeRexPair()?.lightId === swatch.id ? 'rex-swatch-card active' : 'rex-swatch-card'" :aria-pressed="activeRexPair()?.lightId === swatch.id" @click="chooseRexTheme('light', swatch.id)">
+            <span class="rex-swatch-preview" :style="'background:' + swatch.backgroundHex + ';color:' + swatch.foregroundHex">
+              <span class="rex-swatch-bar" :style="'background:' + swatch.selectionHex"></span>
+              <span class="rex-swatch-dots">
+                <span class="rex-swatch-dot" :style="'background:' + swatch.cursorHex"></span>
+                <span class="rex-swatch-dot" :style="'background:' + swatch.ansi[2]"></span>
+                <span class="rex-swatch-dot" :style="'background:' + swatch.ansi[4]"></span>
+              </span>
+            </span>
+            <span class="rex-swatch-name">{{ swatch.name }}</span>
+          </button>
+        </div>
+      </div>
+      <div :if="filteredRexDark().length" class="rex-catalog-group">
+        <span class="rex-catalog-label">Dark themes ({{ filteredRexDark().length }})</span>
+        <div class="rex-swatch-grid" role="group" aria-label="Rex dark themes">
+          <button :for="swatch in filteredRexDark()" :key="swatch.id" type="button" :class="activeRexPair()?.darkId === swatch.id ? 'rex-swatch-card active' : 'rex-swatch-card'" :aria-pressed="activeRexPair()?.darkId === swatch.id" @click="chooseRexTheme('dark', swatch.id)">
+            <span class="rex-swatch-preview" :style="'background:' + swatch.backgroundHex + ';color:' + swatch.foregroundHex">
+              <span class="rex-swatch-bar" :style="'background:' + swatch.selectionHex"></span>
+              <span class="rex-swatch-dots">
+                <span class="rex-swatch-dot" :style="'background:' + swatch.cursorHex"></span>
+                <span class="rex-swatch-dot" :style="'background:' + swatch.ansi[2]"></span>
+                <span class="rex-swatch-dot" :style="'background:' + swatch.ansi[4]"></span>
+              </span>
+            </span>
+            <span class="rex-swatch-name">{{ swatch.name }}</span>
+          </button>
+        </div>
+      </div>
+      <p :if="!filteredRexLight().length && !filteredRexDark().length" class="help">No Rex themes match "{{ rexThemeFilter() }}".</p>
     </div>
     <details :if="!themeEditor()" class="theme-transfer">
       <summary>Share a theme</summary>
@@ -4253,6 +4311,20 @@ header input:focus-visible { outline: none; }
 .theme-preset.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--ink); font-weight: 600; }
 .theme-preset-swatch { position: relative; display: block; width: 100%; height: 26px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); }
 .theme-preset-dot { position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border-radius: 50%; border: 1px solid #00000033; }
+.rex-catalog { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.rex-catalog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.rex-catalog-search { width: 150px !important; flex: none; padding: 5px 8px !important; font-size: 11px; }
+.rex-catalog-group { display: flex; flex-direction: column; gap: 6px; }
+.rex-catalog-label { font-size: 11px; font-weight: 600; color: var(--muted); }
+.rex-swatch-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.rex-swatch-card { display: flex; flex-direction: column; gap: 5px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; text-align: left; font-size: 11px; color: var(--muted); background: color-mix(in srgb, var(--field) 72%, transparent); }
+.rex-swatch-card:hover { border-color: var(--selected-border); color: var(--ink); }
+.rex-swatch-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--ink); font-weight: 600; }
+.rex-swatch-preview { position: relative; display: flex; align-items: flex-end; justify-content: space-between; width: 100%; height: 28px; padding: 4px 6px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); overflow: hidden; }
+.rex-swatch-bar { position: absolute; left: 0; right: 0; top: 0; height: 9px; opacity: .9; }
+.rex-swatch-dots { position: relative; display: inline-flex; gap: 3px; align-items: center; }
+.rex-swatch-dot { width: 6px; height: 6px; border-radius: 50%; }
+.rex-swatch-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .danger-button { font-size: 11px; color: var(--error-ink); border: 1px solid var(--border); border-radius: 5px; padding: 6px 10px; }
 .theme-editor { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .year-review-box { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }

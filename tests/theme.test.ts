@@ -6,6 +6,10 @@ import {
   parseThemeDocument, readFontFamily, readFontSize, readStoredTheme, readTheme, readThemeColors,
   resolveThemeSelection, serializeTheme, themeFontVariables, themeTokens, themeVariables,
 } from '../resources/functions/theme'
+import {
+  buildRexThemeSelectionId, defaultRexDarkId, defaultRexLightId, displayP3ToHex, isRexThemeId,
+  parseRexThemeSelection, rexCatalogCount, rexDarkSwatches, rexLightSwatches, resolveRexTheme, selectRexPaletteId,
+} from '../resources/functions/rex-themes'
 
 test('only plain hex colours are accepted', () => {
   for (const good of ['#fff', '#FFF', '#245eb7', '#245EB7', ' #abc ']) expect(isThemeColor(good)).toBe(true)
@@ -139,4 +143,49 @@ test('built-in theme presets include the monochrome default and resolve alongsid
   expect(resolveThemeSelection('preset:graphite', saved).name).toBe('Graphite')
   expect(resolveThemeSelection('7', saved).name).toBe('Custom')
   expect(resolveThemeSelection('missing', saved)).toEqual(builtInTheme)
+})
+
+test('Rex 41-theme catalog exposes 14 light and 27 dark palettes, produces valid hex tokens for every theme, and handles tampered IDs cleanly', () => {
+  expect(rexCatalogCount).toBe(41)
+  expect(rexLightSwatches).toHaveLength(14)
+  expect(rexDarkSwatches).toHaveLength(27)
+  expect(rexLightSwatches[0]?.id).toBe(defaultRexLightId)
+  expect(rexDarkSwatches[0]?.id).toBe(defaultRexDarkId)
+
+  // Display P3 conversion produces clean lowercase #rrggbb hex values.
+  expect(isThemeColor(displayP3ToHex('color(display-p3 0.114485 0.414946 0.809652)', '#000000'))).toBe(true)
+  expect(displayP3ToHex('#ABC', '#000000')).toBe('#aabbcc')
+  expect(displayP3ToHex('not-a-color', '#123456')).toBe('#123456')
+
+  // Every light and dark Rex palette produces all 15 valid hex Scout tokens.
+  for (const light of rexLightSwatches) {
+    const resolved = resolveRexTheme(`rex:${light.id}`, defaultFont)
+    expect(resolved).not.toBeNull()
+    for (const token of themeTokens) {
+      expect(isThemeColor(resolved!.light[token])).toBe(true)
+      expect(isThemeColor(resolved!.dark[token])).toBe(true)
+    }
+  }
+  for (const dark of rexDarkSwatches) {
+    const resolved = resolveRexTheme(`rex:${dark.id}`, defaultFont)
+    expect(resolved).not.toBeNull()
+    for (const token of themeTokens) {
+      expect(isThemeColor(resolved!.light[token])).toBe(true)
+      expect(isThemeColor(resolved!.dark[token])).toBe(true)
+    }
+  }
+
+  // Independent Light + Dark selection pairs cleanly and falls back safely on unknown/tampered values.
+  const paired = selectRexPaletteId('', 'light', 'newsprint-fog')
+  expect(paired).toBe(buildRexThemeSelectionId('newsprint-fog', defaultRexDarkId))
+  const updated = selectRexPaletteId(paired, 'dark', 'midnight-tundra')
+  expect(updated).toBe('rex:newsprint-fog|midnight-tundra')
+  expect(isRexThemeId(updated)).toBe(true)
+  expect(resolveThemeSelection(updated, []).name).toBe('Newsprint Fog / Midnight Tundra')
+
+  expect(parseRexThemeSelection('rex:bogus|also-bogus')).toEqual({
+    lightId: defaultRexLightId,
+    darkId: defaultRexDarkId,
+  })
+  expect(parseRexThemeSelection('preset:noir')).toBeNull()
 })
