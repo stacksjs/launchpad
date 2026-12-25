@@ -24,11 +24,11 @@ export const cleanField = (value: string | undefined) => {
  * is refused and nothing appears in the Automation pane. Craft's own `AppleScriptResult` declares neither.
  */
 export interface ScriptOutcome { ok: boolean, result?: string, reason?: string, error?: { code?: number, message?: string } }
-export interface ScriptFailure { message: string, permission?: 'accessibility' | 'automation' }
+export interface ScriptFailure { message: string, permission?: 'accessibility' | 'automation', targetApp?: string }
 
 /** A failure the person can act on, carrying the privacy pane that settles it when there is one. */
 export class PermissionError extends Error {
-  constructor(message: string, readonly permission?: 'accessibility' | 'automation') { super(message) }
+  constructor(message: string, readonly permission?: 'accessibility' | 'automation', readonly targetApp?: string) { super(message) }
 }
 
 /**
@@ -53,8 +53,8 @@ export function describeScriptFailure(app: string, outcome: ScriptOutcome): Scri
     const because = reason ? ` (${reason})` : ''
     return { message: `The script never reached ${app}${because}, so no permission is missing.` }
   }
-  if (code === -1743 || code === -1744) return { message: automationAdvice(app), permission: 'automation' }
-  if (code === -25211 || code === -1719) return { message: 'Allow Scout under System Settings > Privacy & Security > Accessibility, then try again.', permission: 'accessibility' }
+  if (code === -1743 || code === -1744) return { message: automationAdvice(app), permission: 'automation', targetApp: app }
+  if (code === -25211 || code === -1719) return { message: 'Allow Scout under System Settings > Privacy & Security > Accessibility, then try again.', permission: 'accessibility', targetApp: app }
   if (code === -128) return { message: 'The request was cancelled.' }
   if (code === -600) return { message: `${app} is not running and could not be opened.` }
   // A dialog of the app's own, such as the Finder warning before the Trash is emptied, holds the event open until it times out.

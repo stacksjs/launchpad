@@ -17,8 +17,8 @@ export interface SourcePorts {
 }
 
 function failure(app: string, outcome: ScriptOutcome): SourceError {
-  const { message, permission } = describeScriptFailure(app, outcome)
-  return new SourceError(message, permission)
+  const { message, permission, targetApp } = describeScriptFailure(app, outcome)
+  return new SourceError(message, permission, targetApp ?? app)
 }
 
 /** Live views of other apps. Nothing here is stored: each call asks the app and returns fresh rows. */
