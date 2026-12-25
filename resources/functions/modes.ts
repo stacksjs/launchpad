@@ -63,6 +63,7 @@ const setupRows: readonly Result[] = [
   { key: 'setup:companion', title: 'Scout iOS Companion', subtitle: 'Settings · Encrypted local-network pairing and command grid', kind: 'setup', content: 'companion', searchAliases: ['ios companion', 'iphone', 'remote', 'pairing'] },
   { key: 'setup:sync', title: 'Scout Sync & Backup', subtitle: 'Settings · Export and import your setup across Macs', kind: 'setup', content: 'sync', searchAliases: ['export settings', 'import settings', 'backup scout'] },
   { key: 'setup:usage', title: 'Scout Usage Statistics & Year Review', subtitle: 'Settings · Local activity summary and Year in Review image export', kind: 'setup', content: 'usage', searchAliases: ['activity stats', 'year in review', 'year review', 'wrapped', 'usage stats'] },
+  { key: 'setup:ai', title: 'Scout AI & Plan', subtitle: 'Settings · Subscription allowance, reset period, and AI privacy consent', kind: 'setup', content: 'ai', searchAliases: ['ai subscription', 'allowance', 'credits', 'plan', 'upgrade', 'billing', 'pro'] },
 ]
 
 /** Searchable shortcuts directly into Scout's own Settings panes; hidden from the idle view. */

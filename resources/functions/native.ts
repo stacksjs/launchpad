@@ -1,4 +1,4 @@
-import { app, appleScript, clipboard, fs, globalShortcuts, nativeWindow, nativeTray, nativeAutoLaunch, notifications, permissions, quickLook, requestFolderAccess, revokeFolderAccess, serviceMenu, shell, showOpenDialog, showSaveDialog, windowEvents, menu, standardMenus } from '@stacksjs/desktop/browser'
+import { app, appleScript, clipboard, fs, globalShortcuts, iap, nativeWindow, nativeTray, nativeAutoLaunch, notifications, permissions, quickLook, requestFolderAccess, revokeFolderAccess, serviceMenu, shell, showOpenDialog, showSaveDialog, windowEvents, menu, standardMenus } from '@stacksjs/desktop/browser'
 import { launcherDiagnostics, launcherTrayMenu, supportLinks } from './tray-menu'
 import { createExecutor } from './execution'
 import { createApplicationIconLoader } from './application-icons'
@@ -22,6 +22,7 @@ import { scoutTrayIcon } from './scout-brand'
 import { windowFocusScript } from './windows'
 import { createKeystrokeBridgeController, detectCraftKeystrokeTap } from './keystroke-bridge'
 import type { KeystrokeBridgeStatus, KeystrokeForwardPayload } from './keystroke-bridge'
+import { inspectStoreKitBilling } from './ai-allowance'
 
 export { nativeWindow, nativeAutoLaunch, clipboard, shell, windowEvents, menu, standardMenus }
 
@@ -406,4 +407,21 @@ export function createInlineKeystrokeBridge(
     dispatch,
     reportState,
   })
+}
+
+/** Query StoreKit 2 availability, products, and active subscriptions in Mac App Store builds. */
+export const inspectNativeBilling = () => inspectStoreKitBilling(iap)
+
+/** Trigger StoreKit 2 purchase restoration safely without throwing in non-Store environments. */
+export async function restoreNativePurchases(): Promise<{ ok: boolean, activeSubscriptions: Array<{ productId: string, status: string, expiresAt?: string }> }> {
+  try {
+    const available = await iap.isAvailable()
+    if (!available) return { ok: false, activeSubscriptions: [] }
+    const result = await iap.restorePurchases()
+    const activeSubscriptions = await iap.getActiveSubscriptions().catch(() => [])
+    return { ok: Boolean(result?.ok), activeSubscriptions }
+  }
+  catch {
+    return { ok: false, activeSubscriptions: [] }
+  }
 }

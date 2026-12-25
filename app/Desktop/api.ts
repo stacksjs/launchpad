@@ -22,6 +22,7 @@ import { createDictionaryApi } from './dictionary'
 import { createYearReviewImageApi } from './clipboard-image'
 import { createPasswordsApi } from './passwords'
 import { createGitHubOAuthApi } from './github-oauth'
+import { createAiSubscriptionApi } from './ai-subscription'
 import { createTransferApi } from './transfer'
 import { createRankingApi } from './ranking'
 import { createAutomaticUpdates } from './updates'
@@ -115,6 +116,7 @@ const clipboardMediaApi = createClipboardMediaApi({
 })
 const passwordsApi = createPasswordsApi()
 const githubOAuthApi = createGitHubOAuthApi()
+const aiSubscriptionApi = createAiSubscriptionApi()
 const transferApi = createTransferApi({ version: pkg.version })
 let shuttingDown = false
 export const shutdown = async () => {
@@ -189,6 +191,8 @@ export default async function handle(request: Request): Promise<Response | null>
   if (passwords) return passwords
   const githubOAuth = await githubOAuthApi(request)
   if (githubOAuth) return githubOAuth
+  const aiSubscription = await aiSubscriptionApi(request)
+  if (aiSubscription) return aiSubscription
   const transfer = await transferApi(request)
   if (transfer) return transfer
   const ranking = await rankingApi(request)
