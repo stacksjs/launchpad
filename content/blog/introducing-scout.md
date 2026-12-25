@@ -14,10 +14,9 @@ tags:
   - Liquid Glass
 featured: true
 ---
-
 We have been using Scout on our own Macs every day for a while now. Today is the first time we are opening it up to everyone else, and we have already followed up with the big **Scout 1.3** release.
 
-If you check the GitHub releases page, you will see `v1.2.0` as our first public launch build and `v1.3.1` as the current release. The earlier `1.0.x` and `1.1.x` builds were internal releases while we renamed the app from Launchpad to Scout, used it through normal workdays, and fixed the rough edges you only hit after opening a launcher hundreds of times a week. Version `1.2.0` is what we called Scout 1.0 publicly: signed, notarized, free, and MIT licensed. Version `1.3` builds directly on that foundation with macOS 26 Liquid Glass and a huge wave of local-first power features.
+If you check the GitHub releases page, you will see `v1.2.0` as our first public launch build and `v1.3.1` as the current release. The earlier `1.0.x` and `1.1.x` builds were internal releases while we used Scout through normal workdays and fixed the rough edges you only hit after opening a launcher hundreds of times a week. Version `1.2.0` is what we called Scout 1.0 publicly: signed, notarized, free, and MIT licensed. Version `1.3` builds directly on that foundation with macOS 26 Liquid Glass and a huge wave of local-first power features.
 
 ![Scout 1.3 searching installed Mac applications in native macOS 26 Liquid Glass](/images/applications-light.jpg)
 
@@ -90,7 +89,7 @@ Scout requires macOS 15 or later on an Apple Silicon Mac, with native Liquid Gla
 If you use Pantry, install it in one command:
 
 ```sh
-pantry install launchpad
+pantry install scout
 ```
 
 Otherwise, grab the signed and notarized download from the [latest GitHub release](https://github.com/stacksjs/scout/releases/latest), unzip it, open the disk image, and drag Scout into Applications. Open it once, turn on Launch at login in General settings if you want it ready after a restart, and use Software Update whenever you want to pull new releases automatically.

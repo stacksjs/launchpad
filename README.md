@@ -11,10 +11,10 @@
 
 <p align="center">
   <a href="https://scout.stacksjs.com">Website</a> ·
-  <a href="https://github.com/stacksjs/launchpad/releases/latest">Download for Mac</a> ·
+  <a href="https://github.com/stacksjs/scout/releases/latest">Download for Mac</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#development">Development</a> ·
-  <a href="https://github.com/stacksjs/launchpad/issues">Issues</a>
+  <a href="https://github.com/stacksjs/scout/issues">Issues</a>
 </p>
 
 <picture>
@@ -32,10 +32,10 @@
 With [Pantry](https://pantry.dev) 0.11.142 or later:
 
 ```sh
-pantry install launchpad
+pantry install scout
 ```
 
-Or [download the latest release](https://github.com/stacksjs/launchpad/releases/latest), unzip the download, open the disk image, and drag Scout into Applications. Public direct-download builds are signed and notarized.
+Or [download the latest release](https://github.com/stacksjs/scout/releases/latest), unzip the download, open the disk image, and drag Scout into Applications. Public direct-download builds are signed and notarized.
 
 Open Scout once, then press **Command + Space** from another app to start typing. Use the arrow keys to select a result and Return to open or copy it. Escape or clicking outside dismisses the palette.
 
@@ -149,8 +149,8 @@ Read the [privacy policy](PRIVACY.md) and [local usage contract](docs/local-usag
 Use an Apple Silicon Mac with macOS 15 or later and Bun 1.3 or later. Buddy provisions the immutable Craft runtime and toolchain declared in `pantry.json`.
 
 ```sh
-git clone https://github.com/stacksjs/launchpad.git
-cd launchpad
+git clone https://github.com/stacksjs/scout.git
+cd scout
 bun install --frozen-lockfile
 ./buddy dev
 ```
@@ -218,7 +218,7 @@ Release inputs are encrypted in `.env.production`; `.env.keys` remains private. 
 
 ## Contributing
 
-Read [AGENTS.md](AGENTS.md), branch before editing `main`, and include a focused regression test for behavior changes. Run the relevant checks above and use conventional commit messages. Report bugs and propose features in [GitHub Issues](https://github.com/stacksjs/launchpad/issues); include your app version, macOS version and reproduction steps, without tokens or private clipboard contents.
+Read [AGENTS.md](AGENTS.md), branch before editing `main`, and include a focused regression test for behavior changes. Run the relevant checks above and use conventional commit messages. Report bugs and propose features in [GitHub Issues](https://github.com/stacksjs/scout/issues); include your app version, macOS version and reproduction steps, without tokens or private clipboard contents.
 
 The [v1 plan](docs/planning/v1.md), [research](docs/planning/research.md) and [changelog](CHANGELOG.md) document scope and shipped changes.
 

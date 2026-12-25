@@ -36,7 +36,7 @@ export async function configureTray(show: () => void, settings: () => void, upda
   }
   const stopClick = nativeTray.onClick(() => { void open().catch(failed) })
   const stopMenu = nativeTray.onMenuAction(event => {
-    const action = event.action.replace(/^launchpad\./, '')
+    const action = event.action.replace(/^(?:scout|launchpad)\./, '')
     if (action === 'open') void open().catch(failed)
     else if (action === 'settings') settings()
     else if (action === 'updates') updates()

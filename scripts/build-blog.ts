@@ -384,7 +384,7 @@ function renderBlogPages(outDir: string, baseUrl: string, posts: NormalizedPost[
         <section class="blog-cta-banner" aria-label="Download Scout">
           <div>
             <h2>Try Scout on your Mac</h2>
-            <p>Install via Pantry with <code>pantry install launchpad</code> or grab the latest notarized disk image from GitHub.</p>
+            <p>Install via Pantry with <code>pantry install scout</code> or grab the latest notarized disk image from GitHub.</p>
           </div>
           <div class="blog-cta-actions">
             <a class="blog-cta-primary" href="https://github.com/stacksjs/scout/releases/latest">Download for Mac</a>

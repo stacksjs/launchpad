@@ -100,7 +100,7 @@ export const scoutCodeTabs: readonly CodeTabSource[] = [
     file: 'craft.config.ts',
     code: `export default {
   name: 'Scout',
-  bundleId: 'com.stacksjs.launchpad',
+  bundleId: 'com.stacksjs.scout',
   minimumSystemVersion: '15.0',
   runtimeProfile: 'webview',
   capabilities: [
@@ -265,7 +265,7 @@ export const scoutModes: readonly ModeTarget[] = [
     icon: 'i-hugeicons-laptop',
     name: 'Apps',
     note: 'Fuzzy matches localized names, CamelCase initials, and your own aliases while ranking frequent launches first.',
-    command: 'pantry install launchpad',
+    command: 'pantry install scout',
     buildCommand: 'open -a Scout',
     surfaceTitle: 'Application Search',
     surfaceBadge: 'Cmd+1..9',
@@ -330,7 +330,7 @@ export const workflowHighlights: readonly WorkflowCard[] = [
     id: 'install',
     title: 'Install with one command.',
     body: 'Download a signed, notarized Apple Silicon DMG from GitHub or install straight through Pantry.',
-    command: 'pantry install launchpad',
+    command: 'pantry install scout',
     visual: 'install',
   },
   {
@@ -367,10 +367,10 @@ export const dxPrimitives: readonly DxPrimitive[] = [
   {
     id: 'dx-install',
     title: 'Install Scout on Apple Silicon in seconds',
-    command: 'pantry install launchpad',
+    command: 'pantry install scout',
     paneTitle: 'pantry · install',
     lines: [
-      { kind: 'cmd', text: 'pantry install launchpad' },
+      { kind: 'cmd', text: 'pantry install scout' },
       { kind: 'ok', text: 'Downloaded Scout 1.3.1 (arm64, notarized)' },
       { kind: 'tree', text: '/Applications/Scout.app', meta: 'signed · Craft 0.0.603' },
       { kind: 'info', text: 'Press Command + Space to open the palette' },
@@ -420,7 +420,7 @@ export const dxPrimitives: readonly DxPrimitive[] = [
     lines: [
       { kind: 'cmd', text: 'pantry desktop setup --yes' },
       { kind: 'ok', text: 'Local Pantry bridge listening · pairing code generated' },
-      { kind: 'tree', text: 'macOS Keychain', meta: 'com.stacksjs.launchpad' },
+      { kind: 'tree', text: 'macOS Keychain', meta: 'com.stacksjs.scout' },
       { kind: 'info', text: 'Install, follow live logs, and uninstall directly inside Scout' },
     ],
   },
@@ -627,7 +627,7 @@ export const scoutFaqs: readonly FaqEntry[] = [
   {
     question: 'How do I install Scout?',
     answer: 'Download the latest signed, notarized release for Apple Silicon from GitHub, open the disk image, and drag Scout into Applications. Or install it directly with Pantry in one command.',
-    command: 'pantry install launchpad',
+    command: 'pantry install scout',
     extra: 'Launch it once and turn on Launch at login in General settings to keep it ready in your menu bar. If another app owns Command + Space, release that shortcut in its settings first.',
     linkLabel: 'Download latest macOS release',
     linkUrl: 'https://github.com/stacksjs/scout/releases/latest',

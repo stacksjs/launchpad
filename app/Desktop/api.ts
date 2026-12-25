@@ -78,7 +78,7 @@ const { db: applicationDatabase, setAside: databaseSetAside, dataDir: applicatio
 const clipboardMediaDir = join(applicationDataDir, 'clipboard-media')
 if (databaseSetAside) console.warn(recoveryNotice(databaseSetAside))
 const modelApi = createNativeModelApi({ models, authorize: () => true })
-const updates = createNativeUpdateApi({ repository: 'stacksjs/launchpad', currentVersion: pkg.version })
+const updates = createNativeUpdateApi({ repository: 'stacksjs/scout', currentVersion: pkg.version })
 const automaticUpdates = createAutomaticUpdates(updates)
 // Warm up the first update check shortly after launch so Settings -> Software Update is already current on first visit.
 const updateWarmupTimer = setTimeout(() => { void automaticUpdates().catch(console.error) }, 5_000)
