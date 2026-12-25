@@ -1,35 +1,173 @@
 import { fetchGitHubNotifications, fetchGitHubViewer, searchGitHubIssues, searchGitHubRepositories } from '@stacksjs/github'
 import { keychain } from '@stacksjs/desktop/browser'
+import {
+  canRefreshGitHubToken,
+  isGitHubTokenExpired,
+  parseGitHubKeychainMetadata,
+  serializeGitHubKeychainMetadata,
+} from './github-oauth'
+import type { GitHubAuthMethod, GitHubKeychainMetadata, GitHubOAuthToken } from './github-oauth'
 import type { Result } from './search'
 
 const service = 'com.stacksjs.launchpad.github'
+const tokenAccount = 'token'
+const oauthMetaAccount = 'oauth_meta'
+
 let credential = ''
+let credentialMeta: GitHubKeychainMetadata | null = null
+
 export type GitHubView = 'repositories' | 'issues' | 'pulls' | 'assigned' | 'reviews' | 'notifications'
+
+export interface GitHubKeychainLike {
+  get: (serviceName: string, account: string) => Promise<string | null | undefined>
+  set: (serviceName: string, account: string, value: string) => Promise<void>
+  delete: (serviceName: string, account: string) => Promise<void>
+}
+
+export interface GitHubSessionPorts {
+  keychain?: GitHubKeychainLike
+  fetchViewer?: typeof fetchGitHubViewer
+  refreshOAuth?: (meta: GitHubKeychainMetadata) => Promise<GitHubOAuthToken>
+  now?: () => number
+}
+
 const options = (signal?: AbortSignal) => ({ ...(credential ? { token: credential } : { anonymous: true }), retry: false, signal: signal ?? AbortSignal.timeout(12000) })
 
-export async function restoreGitHub() {
-  credential = await keychain.get(service, 'token') || ''
-  try { return credential ? await fetchGitHubViewer(options()) : null }
+async function defaultRefreshOAuth(meta: GitHubKeychainMetadata): Promise<GitHubOAuthToken> {
+  const response = await fetch('/api/github-oauth/refresh', {
+    method: 'POST',
+    cache: 'no-store',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      clientId: meta.clientId,
+      refreshToken: meta.refreshToken,
+      scope: meta.scope,
+    }),
+  })
+  const body = await response.json().catch(() => null) as { data?: GitHubOAuthToken, error?: string } | null
+  if (!response.ok || !body?.data?.accessToken) {
+    throw new Error(body?.error || 'Your GitHub OAuth session expired. Sign in again in Settings.')
+  }
+  return body.data
+}
+
+function toKeychainMetadata(token: GitHubOAuthToken): GitHubKeychainMetadata {
+  return {
+    authMethod: 'oauth-device',
+    scope: token.scope,
+    clientId: token.clientId,
+    issuedAt: token.issuedAt,
+    expiresAt: token.expiresAt,
+    refreshToken: token.refreshToken,
+    refreshTokenExpiresAt: token.refreshTokenExpiresAt,
+  }
+}
+
+/** Current in-memory GitHub authentication summary (never exposes tokens). */
+export function githubAuthState(): {
+  connected: boolean
+  authMethod: GitHubAuthMethod | null
+  expiresAt: number | null
+  scope: string
+} {
+  return {
+    connected: Boolean(credential),
+    authMethod: credential ? (credentialMeta?.authMethod ?? 'pat') : null,
+    expiresAt: credentialMeta?.expiresAt ?? null,
+    scope: credentialMeta?.scope ?? '',
+  }
+}
+
+export async function restoreGitHub(ports: GitHubSessionPorts = {}) {
+  const store = ports.keychain ?? keychain
+  const viewerLoader = ports.fetchViewer ?? fetchGitHubViewer
+  const refreshOAuth = ports.refreshOAuth ?? defaultRefreshOAuth
+  const now = ports.now ?? (() => Date.now())
+
+  credential = await store.get(service, tokenAccount) || ''
+  const rawMeta = await store.get(service, oauthMetaAccount).catch(() => null)
+  credentialMeta = parseGitHubKeychainMetadata(rawMeta)
+
+  if (!credential) {
+    credentialMeta = null
+    return null
+  }
+
+  if (credentialMeta?.authMethod === 'oauth-device' && isGitHubTokenExpired(credentialMeta, now())) {
+    if (!canRefreshGitHubToken(credentialMeta, now())) {
+      credential = ''
+      credentialMeta = null
+      throw new Error('Your GitHub OAuth session expired. Sign in again in Settings.')
+    }
+    const refreshed = await refreshOAuth(credentialMeta)
+    const nextMeta = toKeychainMetadata(refreshed)
+    await store.set(service, tokenAccount, refreshed.accessToken)
+    await store.set(service, oauthMetaAccount, serializeGitHubKeychainMetadata(nextMeta))
+    credential = refreshed.accessToken
+    credentialMeta = nextMeta
+  }
+
+  try {
+    return await viewerLoader(options())
+  }
   catch (error) {
     const status = (error as { status?: number } | null)?.status
     // Preserve the saved token across transient offline/timeout errors; clear only on auth rejection.
-    if (status === 401 || status === 403) credential = ''
+    if (status === 401 || status === 403) {
+      credential = ''
+      credentialMeta = null
+    }
     throw error
   }
 }
 
-export async function connectGitHub(token: string) {
+/** Connect using a user-supplied Personal Access Token (preserved fallback), stored strictly in Keychain. */
+export async function connectGitHub(token: string, ports: GitHubSessionPorts = {}) {
+  const store = ports.keychain ?? keychain
+  const viewerLoader = ports.fetchViewer ?? fetchGitHubViewer
+  const now = ports.now ?? (() => Date.now())
+
   const value = token.trim()
   if (!value) throw new Error('Enter a GitHub personal access token.')
-  const viewer = await fetchGitHubViewer({ token: value, retry: false, signal: AbortSignal.timeout(12000) })
-  await keychain.set(service, 'token', value)
+  const viewer = await viewerLoader({ token: value, retry: false, signal: AbortSignal.timeout(12000) })
+  const meta: GitHubKeychainMetadata = {
+    authMethod: 'pat',
+    scope: '',
+    clientId: '',
+    issuedAt: now(),
+    expiresAt: null,
+    refreshToken: null,
+    refreshTokenExpiresAt: null,
+  }
+  await store.set(service, tokenAccount, value)
+  await store.set(service, oauthMetaAccount, serializeGitHubKeychainMetadata(meta)).catch(() => {})
   credential = value
+  credentialMeta = meta
   return viewer
 }
 
-export async function disconnectGitHub() {
-  await keychain.delete(service, 'token')
+/** Connect using a Device Flow OAuth token, keeping both access and refresh secrets exclusively in Keychain. */
+export async function connectGitHubOAuth(oauthToken: GitHubOAuthToken, ports: GitHubSessionPorts = {}) {
+  const store = ports.keychain ?? keychain
+  const viewerLoader = ports.fetchViewer ?? fetchGitHubViewer
+
+  const value = oauthToken.accessToken.trim()
+  if (!value) throw new Error('GitHub did not return an access token.')
+  const viewer = await viewerLoader({ token: value, retry: false, signal: AbortSignal.timeout(12000) })
+  const meta = toKeychainMetadata(oauthToken)
+  await store.set(service, tokenAccount, value)
+  await store.set(service, oauthMetaAccount, serializeGitHubKeychainMetadata(meta))
+  credential = value
+  credentialMeta = meta
+  return viewer
+}
+
+export async function disconnectGitHub(ports: GitHubSessionPorts = {}) {
+  const store = ports.keychain ?? keychain
+  await store.delete(service, tokenAccount)
+  await store.delete(service, oauthMetaAccount).catch(() => {})
   credential = ''
+  credentialMeta = null
 }
 
 const apiResource = /^\/repos\/([^/]+\/[^/]+)\/(issues|pulls|commits)\/([^/]+)$/

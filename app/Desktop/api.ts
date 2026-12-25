@@ -21,6 +21,7 @@ import { createCompanionBridge } from './companion'
 import { createDictionaryApi } from './dictionary'
 import { createYearReviewImageApi } from './clipboard-image'
 import { createPasswordsApi } from './passwords'
+import { createGitHubOAuthApi } from './github-oauth'
 import { createTransferApi } from './transfer'
 import { createRankingApi } from './ranking'
 import { createAutomaticUpdates } from './updates'
@@ -113,6 +114,7 @@ const clipboardMediaApi = createClipboardMediaApi({
   prune: () => pruneClipboardHistory(undefined, Date.now(), clipboardMediaDir),
 })
 const passwordsApi = createPasswordsApi()
+const githubOAuthApi = createGitHubOAuthApi()
 const transferApi = createTransferApi({ version: pkg.version })
 let shuttingDown = false
 export const shutdown = async () => {
@@ -185,6 +187,8 @@ export default async function handle(request: Request): Promise<Response | null>
   if (yearReviewImage) return yearReviewImage
   const passwords = await passwordsApi(request)
   if (passwords) return passwords
+  const githubOAuth = await githubOAuthApi(request)
+  if (githubOAuth) return githubOAuth
   const transfer = await transferApi(request)
   if (transfer) return transfer
   const ranking = await rankingApi(request)

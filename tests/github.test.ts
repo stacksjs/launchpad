@@ -1,5 +1,16 @@
 import { expect, test } from 'bun:test'
-import { filterNotifications, githubResults, githubWebUrl, issueSearchQuery } from '../resources/functions/github'
+import {
+  connectGitHub,
+  connectGitHubOAuth,
+  disconnectGitHub,
+  filterNotifications,
+  githubAuthState,
+  githubResults,
+  githubWebUrl,
+  issueSearchQuery,
+  restoreGitHub,
+} from '../resources/functions/github'
+import type { GitHubKeychainLike } from '../resources/functions/github'
 
 test('GitHub notification API links open the matching issue or pull request on GitHub', () => {
   expect(githubWebUrl('https://api.github.com/repos/stacksjs/launchpad/pulls/12', '')).toBe('https://github.com/stacksjs/launchpad/pull/12')
@@ -70,4 +81,88 @@ test('repository results format star counts alongside descriptions and skip inva
     expect(rows[0]).toMatchObject({ title: 'stacksjs/launchpad', subtitle: '1.3k ★ · Mac launcher', detail: 'https://github.com/stacksjs/launchpad' })
   }
   finally { globalThis.fetch = fetcher }
+})
+
+function memoryKeychain(): { store: GitHubKeychainLike, entries: Map<string, string> } {
+  const entries = new Map<string, string>()
+  return {
+    entries,
+    store: {
+      get: async (svc, acct) => entries.get(`${svc}:${acct}`) ?? null,
+      set: async (svc, acct, val) => { entries.set(`${svc}:${acct}`, val) },
+      delete: async (svc, acct) => { entries.delete(`${svc}:${acct}`) },
+    },
+  }
+}
+
+test('OAuth onboarding stores secrets solely in Keychain, refreshes expired sessions, preserves PAT fallback, and clears both keys on disconnect', async () => {
+  const { store, entries } = memoryKeychain()
+  const now = 1_700_000_000_000
+  const viewerFor = async (opts?: { token?: string }) => ({ login: opts?.token === 'ghu_refreshed' ? 'octocat-refreshed' : 'octocat' })
+
+  // 1. Connect via Device Flow OAuth.
+  const viewer = await connectGitHubOAuth(
+    {
+      accessToken: 'ghu_initial',
+      tokenType: 'bearer',
+      scope: 'read:user repo notifications',
+      authMethod: 'oauth-device',
+      clientId: 'Ov23liScoutId',
+      issuedAt: now,
+      expiresAt: now + 3600_000,
+      refreshToken: 'ghr_initial',
+      refreshTokenExpiresAt: now + 86_400_000,
+    },
+    { keychain: store, fetchViewer: viewerFor as never },
+  )
+  expect(viewer.login).toBe('octocat')
+  expect(entries.get('com.stacksjs.launchpad.github:token')).toBe('ghu_initial')
+  expect(entries.has('com.stacksjs.launchpad.github:oauth_meta')).toBe(true)
+  expect(githubAuthState()).toMatchObject({ connected: true, authMethod: 'oauth-device', scope: 'read:user repo notifications' })
+
+  // 2. Restore after expiry triggers refresh and atomically rotates Keychain token + metadata.
+  let refreshCalls = 0
+  const restored = await restoreGitHub({
+    keychain: store,
+    now: () => now + 3600_000,
+    fetchViewer: viewerFor as never,
+    refreshOAuth: async () => {
+      refreshCalls++
+      return {
+        accessToken: 'ghu_refreshed',
+        tokenType: 'bearer',
+        scope: 'read:user repo notifications',
+        authMethod: 'oauth-device',
+        clientId: 'Ov23liScoutId',
+        issuedAt: now + 3600_000,
+        expiresAt: now + 7200_000,
+        refreshToken: 'ghr_rotated',
+        refreshTokenExpiresAt: now + 172_800_000,
+      }
+    },
+  })
+  expect(refreshCalls).toBe(1)
+  expect(restored?.login).toBe('octocat-refreshed')
+  expect(entries.get('com.stacksjs.launchpad.github:token')).toBe('ghu_refreshed')
+
+  // 3. Expired OAuth session with expired refresh token fails cleanly without hanging.
+  await expect(restoreGitHub({
+    keychain: store,
+    now: () => now + 200_000_000,
+    fetchViewer: viewerFor as never,
+  })).rejects.toThrow('GitHub OAuth session expired')
+
+  // 4. PAT fallback still connects cleanly and replaces OAuth metadata in Keychain.
+  const patViewer = await connectGitHub('ghp_manual_fallback', {
+    keychain: store,
+    now: () => now,
+    fetchViewer: viewerFor as never,
+  })
+  expect(patViewer.login).toBe('octocat')
+  expect(githubAuthState()).toMatchObject({ connected: true, authMethod: 'pat' })
+
+  // 5. Disconnect deletes both token and oauth_meta from Keychain.
+  await disconnectGitHub({ keychain: store })
+  expect(entries.size).toBe(0)
+  expect(githubAuthState()).toMatchObject({ connected: false, authMethod: null })
 })

@@ -50,8 +50,9 @@ import { vaultResults } from '../functions/passwords'
 import { modeById, modeResults, settingsResults } from '../functions/modes'
 import { describeReport, readTransferSettings } from '../functions/transfer'
 import { breadcrumb, browseResults, isWithin, normalizePath, parentPath } from '../functions/browse'
-import { githubResults, restoreGitHub, connectGitHub, disconnectGitHub } from '../functions/github'
+import { githubResults, restoreGitHub, connectGitHub, connectGitHubOAuth, disconnectGitHub, githubAuthState } from '../functions/github'
 import type { GitHubView } from '../functions/github'
+import type { GitHubAuthMethod, GitHubDeviceAuthorization, GitHubDevicePollResult } from '../functions/github-oauth'
 import { packageInstallState, pantryInventoryCatalog, pantryHealth, uninstallPantry, pantryResults, installedCatalog, createPackageCatalogSearch, restorePantry, pantryConnected, connectPantry, disconnectPantry, installedPantry, installPantry, pantryJobs } from '../functions/pantry'
 import type { PackageCatalogEntry, DesktopInstalledPackage, DesktopInstallJob } from '../functions/pantry'
 import { activityPayload, formatUsageTime, recordSuccessfulOperation } from '../functions/activity'
@@ -325,6 +326,13 @@ const githubItems = state<Result[]>([])
 const githubLoading = state(false)
 const githubStatus = state('Public repositories work without connecting an account.')
 const tokenInput = state('')
+const githubAuthMethod = state<GitHubAuthMethod | null>(null)
+const githubOAuthConfig = state({ configured: false, clientId: '', sandboxCompatible: true, patFallbackAvailable: true })
+const githubOAuthClientId = state('')
+const githubDeviceAuth = state<GitHubDeviceAuthorization | null>(null)
+const githubDeviceBusy = state(false)
+const githubDeviceStatus = state('')
+let githubOAuthAbort: AbortController | null = null
 let historyCursor = -1
 let historyBusy = false
 let historyReadRevision = 0
@@ -1188,15 +1196,133 @@ effect(() => {
   searchGitHub.cancel()
   if (paletteVisible() && category() === 'github') searchGitHub()
 })
-onDestroy(() => githubRequest?.abort())
+async function refreshGitHubOAuthConfig() {
+  try {
+    const data = await api('github-oauth/config')
+    if (data) {
+      githubOAuthConfig.set({
+        configured: Boolean(data.configured),
+        clientId: String(data.clientId || ''),
+        sandboxCompatible: data.sandboxCompatible !== false,
+        patFallbackAvailable: data.patFallbackAvailable !== false,
+      })
+      if (!githubOAuthClientId() && data.clientId) githubOAuthClientId.set(String(data.clientId))
+    }
+  }
+  catch { /* keep PAT fallback available */ }
+}
+function cancelGitHubOAuth() {
+  githubOAuthAbort?.abort()
+  githubOAuthAbort = null
+  githubDeviceBusy.set(false)
+  githubDeviceAuth.set(null)
+  githubDeviceStatus.set('')
+}
+async function copyAndOpenGitHubDevice() {
+  const auth = githubDeviceAuth()
+  if (!auth) return
+  try {
+    await clipboard.writeText(auth.userCode)
+    showToast('Code copied to clipboard')
+  }
+  catch { /* still open verification page */ }
+  openLink(auth.verificationUri, 'github')
+}
+async function startGitHubOAuth() {
+  if (githubDeviceBusy()) return
+  const clientId = (githubOAuthClientId() || githubOAuthConfig().clientId).trim()
+  if (!clientId) {
+    fail(new Error('Enter a GitHub OAuth client ID or connect with a personal access token below.'))
+    return
+  }
+  cancelGitHubOAuth()
+  clearError()
+  const controller = new AbortController()
+  githubOAuthAbort = controller
+  githubDeviceBusy.set(true)
+  githubDeviceStatus.set('Requesting a GitHub sign-in code...')
+  try {
+    const auth = await api('github-oauth/device-code', 'POST', { clientId }) as GitHubDeviceAuthorization
+    if (controller.signal.aborted) return
+    githubDeviceAuth.set(auth)
+    githubDeviceStatus.set('Enter the code on GitHub to finish signing in. Waiting for approval...')
+    let intervalSeconds = Math.max(5, Number(auth.intervalSeconds || 5))
+    while (!controller.signal.aborted) {
+      const remaining = auth.expiresAt - Date.now()
+      if (remaining <= 0) {
+        githubDeviceStatus.set('The GitHub sign-in code expired. Start sign-in again to get a new code.')
+        githubDeviceAuth.set(null)
+        return
+      }
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, Math.min(intervalSeconds * 1000, remaining))
+        controller.signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+      })
+      if (controller.signal.aborted) return
+      const outcome = await api('github-oauth/poll', 'POST', {
+        clientId: auth.clientId,
+        deviceCode: auth.deviceCode,
+        expiresAt: auth.expiresAt,
+        intervalSeconds,
+        scope: auth.scope,
+      }) as GitHubDevicePollResult
+      if (controller.signal.aborted) return
+      if (outcome.status === 'authorized') {
+        const viewer = await connectGitHubOAuth(outcome.token)
+        githubViewer.set(viewer)
+        githubAuthMethod.set('oauth-device')
+        githubDeviceAuth.set(null)
+        githubDeviceStatus.set('')
+        clearError()
+        showToast('Signed in to GitHub')
+        void refreshGitHub()
+        return
+      }
+      if (outcome.status === 'pending') continue
+      if (outcome.status === 'slow_down') {
+        intervalSeconds = Math.max(5, outcome.intervalSeconds)
+        continue
+      }
+      githubDeviceStatus.set(outcome.message)
+      githubDeviceAuth.set(null)
+      return
+    }
+  }
+  catch (reason) {
+    if (!controller.signal.aborted) {
+      githubDeviceAuth.set(null)
+      githubDeviceStatus.set('')
+      fail(reason)
+    }
+  }
+  finally {
+    if (githubOAuthAbort === controller) githubOAuthAbort = null
+    githubDeviceBusy.set(false)
+  }
+}
+effect(() => { if (paletteVisible() && settings() && settingsSection() === 'github') void refreshGitHubOAuthConfig() })
+onDestroy(() => { githubRequest?.abort(); cancelGitHubOAuth() })
 async function connectAccount() {
   saving.set(true)
-  try { githubViewer.set(await connectGitHub(tokenInput())); tokenInput.set(''); clearError(); void refreshGitHub() }
+  try {
+    cancelGitHubOAuth()
+    githubViewer.set(await connectGitHub(tokenInput()))
+    githubAuthMethod.set('pat')
+    tokenInput.set('')
+    clearError()
+    void refreshGitHub()
+  }
   catch (reason) { fail(reason) }
   finally { saving.set(false) }
 }
 async function disconnectAccount() {
-  try { await disconnectGitHub(); githubViewer.set(null); githubItems.set([]) }
+  try {
+    cancelGitHubOAuth()
+    await disconnectGitHub()
+    githubViewer.set(null)
+    githubAuthMethod.set(null)
+    githubItems.set([])
+  }
   catch (reason) { fail(reason) }
 }
 async function saveScope() {
@@ -3089,13 +3215,34 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
       <section x-show="settingsSection() === 'github'" class="settings-group">
     <h2>GitHub {{ githubViewer() ? '· @' + githubViewer().login : '' }}</h2>
     <p class="help">Repository, issue and pull request search works publicly. Connect for private repositories, assigned issues, review requests and notifications. Searches run only in the GitHub tab.</p>
-    <form :if="!githubViewer()" @submit.prevent="connectAccount()">
-      <label for="github-token">Personal access token</label>
+    <div :if="!githubViewer()" class="settings-group">
+      <h2>Sign in with GitHub (Device Flow)</h2>
+      <p class="help">Uses secretless OAuth Device Flow over HTTPS (compatible with both Mac App Store and direct-download builds). Tokens stay strictly in macOS Keychain and are never saved in Scout's database.</p>
+      <div :if="!githubOAuthConfig().configured && !githubDeviceAuth()">
+        <label for="github-oauth-client">GitHub OAuth App or GitHub App client ID</label>
+        <input id="github-oauth-client" x-model="githubOAuthClientId" autocomplete="off" spellcheck="false" placeholder="Public client_id (no client secret needed)">
+      </div>
+      <div :if="githubDeviceAuth()" class="mt-2 companion-code-box">
+        <strong>{{ githubDeviceAuth().userCode }}</strong>
+        <span class="help">Enter this code at {{ githubDeviceAuth().verificationUri }}</span>
+      </div>
+      <div class="flex gap-3 items-center mt-2">
+        <button :if="!githubDeviceAuth()" type="button" class="save-button" :disabled="githubDeviceBusy() || !(githubOAuthClientId().trim() || githubOAuthConfig().clientId)" @click="startGitHubOAuth()">{{ githubDeviceBusy() ? 'Starting sign-in...' : 'Sign in with GitHub' }}</button>
+        <button :if="githubDeviceAuth()" type="button" class="save-button" @click="copyAndOpenGitHubDevice()">Copy code &amp; open GitHub</button>
+        <button :if="githubDeviceBusy() || githubDeviceAuth()" type="button" class="text-action" @click="cancelGitHubOAuth()">Cancel</button>
+      </div>
+      <p :if="githubDeviceStatus()" class="help" role="status">{{ githubDeviceStatus() }}</p>
+    </div>
+    <form :if="!githubViewer()" @submit.prevent="connectAccount()" class="mt-4">
+      <label for="github-token">Or connect with a personal access token</label>
       <input id="github-token" type="password" x-model="tokenInput" autocomplete="off" spellcheck="false" placeholder="Stored in macOS Keychain">
       <p class="help">Use read-only access to selected repositories. Notifications require a classic token with notifications permission. Scout never saves the token in its database.</p>
-      <div class="flex gap-3 items-center"><button type="submit" class="save-button" :disabled="saving()">Connect GitHub</button><button type="button" class="text-action" @click="openLink('https://github.com/settings/tokens', 'github')">Manage tokens</button></div>
+      <div class="flex gap-3 items-center"><button type="submit" class="secondary-button" :disabled="saving()">Connect token</button><button type="button" class="text-action" @click="openLink('https://github.com/settings/tokens', 'github')">Manage tokens</button></div>
     </form>
-    <button :if="githubViewer()" type="button" class="secondary-button" @click="disconnectAccount()">Disconnect GitHub</button>
+    <div :if="githubViewer()" class="settings-group">
+      <p class="help">Connected via {{ (githubAuthMethod() || githubAuthState().authMethod) === 'oauth-device' ? 'GitHub OAuth Device Flow' : 'Personal Access Token' }} · Stored exclusively in macOS Keychain.</p>
+      <button type="button" class="secondary-button" @click="disconnectAccount()">Disconnect GitHub</button>
+    </div>
       </section>
       <section x-show="settingsSection() === 'pantry'" class="settings-group">
         <h2>Your tools, through Pantry.</h2>
