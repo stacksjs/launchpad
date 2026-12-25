@@ -18,7 +18,7 @@ import { scoutMark } from '../functions/scout-brand'
 import { suggestedResults } from '../functions/suggestions'
 import { iconPrefetchPaths, createIconPrefetcher, decodeApplicationIcon } from '../functions/application-icons'
 import { calculate } from '../functions/calculator'
-import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, restoreClipboardMedia, pasteIntoFrontmost, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, previewWithQuickLook, openPrivacySettings, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder, chooseDestinationFolder, grantSearchFolder, revokeSearchFolder, exportWorkflowToFile, importWorkflowFromFile, notifyUser, createInlineKeystrokeBridge, inspectNativeBilling, restoreNativePurchases } from '../functions/native'
+import { registerLauncher, configureTray, nativeAutoLaunch, nativeWindow, execute, captureClipboard, restoreClipboardMedia, pasteIntoFrontmost, applicationIcons, clipboard, shell, windowEvents, menu, standardMenus, behavior, sources, revealInFinder, previewWithQuickLook, openPrivacySettings, checkAccessibilityPermission, applyCommandShortcuts, onCommandShortcut, commandShortcutId, readBookmarks, homeDirectory, readDirectory, onSelectionService, chooseSaveFile, chooseSavePngFile, chooseOpenFile, chooseFolder, chooseDestinationFolder, grantSearchFolder, revokeSearchFolder, exportWorkflowToFile, importWorkflowFromFile, notifyUser, createInlineKeystrokeBridge, inspectNativeBilling, restoreNativePurchases } from '../functions/native'
 import { bookmarkBrowsers, bookmarkResults } from '../functions/bookmarks'
 import { selectionActions } from '../functions/selection'
 import type { Selection } from '../functions/selection'
@@ -41,6 +41,8 @@ import { largeTypeFontSize, largeTypeText, minLargeTypeSize } from '../functions
 import { detailFor, detailOutline, detailStats, parseInline, parseTaskItem } from '../functions/detail'
 import { snippetPlaceholders } from '../functions/snippets'
 import { MICRO_CREDITS_PER_CREDIT } from '../functions/ai-allowance'
+import { buildPermissionCard, describePermissionRecheck, isPermissionGranted, permissionCardFromError, permissionDeferralKey, permissionStatusLabel, rexPermissionLabels } from '../functions/permissions-ui'
+import type { PermissionCardContext, PermissionCardFeature, PermissionCheckState, ScoutPermissionKind } from '../functions/permissions-ui'
 import { allowedExpansionPrefixes, buildTriggerToken, defaultSnippetExpansionSettings, readSnippetExpansionSettings, validateExpandKeyword } from '../functions/snippet-expansion'
 import { formatShellOutput, isDestructiveShellCommand, requiresShellConfirmation, shellCommandArgument } from '../functions/shell-commands'
 import type { ShellOutputMode, ShellRunResult } from '../functions/shell-commands'
@@ -146,6 +148,12 @@ const loading = state(true)
 const error = state('')
 /** The privacy pane that would settle the current error, when the failure names one. */
 const errorPermission = state('')
+const permissionCard = state<PermissionCardContext | null>(null)
+const permissionRechecking = state(false)
+const permissionRecheckNote = state('')
+const accessibilityState = state<PermissionCheckState>('undetermined')
+const settingsPermDismissed = state<Record<string, boolean>>({})
+const settingsPermNote = state<Record<string, string>>({})
 const toast = state('')
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 function showToast(message: string) {
@@ -706,8 +714,130 @@ function chooseCategory(value) {
   })
   void nextTick(() => search.current?.focus())
 }
+function activePermissionFeature(): PermissionCardFeature {
+  const mode = category()
+  if (mode === 'window') return 'windows'
+  if (mode === 'contact') return 'contacts'
+  if (mode === 'event') return 'calendar'
+  if (mode === 'music') return 'music'
+  return 'system'
+}
 function clearError() { batch(() => { error.set(''); errorPermission.set('') }) }
-function fail(reason) { batch(() => { error.set(friendlyErrorMessage(reason)); errorPermission.set(reason?.permission || '') }) }
+function dismissPermissionCardLater() {
+  batch(() => {
+    permissionCard.set(null)
+    permissionRecheckNote.set('')
+    permissionRechecking.set(false)
+  })
+}
+function fail(reason) {
+  const card = permissionCardFromError(reason, activePermissionFeature())
+  if (card) {
+    batch(() => {
+      error.set('')
+      errorPermission.set('')
+      permissionCard.set(card)
+      permissionRecheckNote.set('')
+    })
+    return
+  }
+  batch(() => { error.set(friendlyErrorMessage(reason)); errorPermission.set(reason?.permission || '') })
+}
+async function openPermissionPane(kind: ScoutPermissionKind, fromSettings = false) {
+  try {
+    await openPrivacySettings(kind)
+    const hint = kind === 'accessibility'
+      ? 'Opened Privacy & Security. Turn Scout on under Accessibility, then click Recheck.'
+      : 'Opened Privacy & Security. Turn the target app on under Scout in Automation, then click Recheck.'
+    if (fromSettings) settingsPermNote.set({ ...settingsPermNote(), [kind]: hint })
+    else permissionRecheckNote.set(hint)
+  }
+  catch (reason) { fail(reason) }
+}
+async function refreshPermissions(silent = false) {
+  const ax = await checkAccessibilityPermission()
+  const resolved: PermissionCheckState = ax === 'not-supported' && expansionStatus().accessibilityGranted ? 'granted' : ax
+  accessibilityState.set(resolved)
+  if (resolved === 'granted') {
+    const activeCard = permissionCard()
+    if (activeCard?.kind === 'accessibility') {
+      dismissPermissionCardLater()
+      if (!silent) showToast('Accessibility permission enabled')
+      if (category() === 'window') void loadWindows('')
+    }
+    void refreshSnippetExpansion()
+  }
+  return resolved
+}
+async function recheckPermissionCard() {
+  const card = permissionCard()
+  if (!card || permissionRechecking()) return
+  permissionRechecking.set(true)
+  permissionRecheckNote.set('')
+  try {
+    if (card.kind === 'accessibility') {
+      const next = await refreshPermissions(false)
+      if (!isPermissionGranted(next)) {
+        const outcome = describePermissionRecheck('accessibility', next)
+        permissionRecheckNote.set(outcome.feedback)
+      }
+      return
+    }
+    if (card.feature === 'contacts') await loadContacts(query())
+    else if (card.feature === 'calendar') await loadEvents('')
+    else if (card.feature === 'music') await loadMusic(query())
+    else if (card.feature === 'windows') await loadWindows('')
+    else {
+      dismissPermissionCardLater()
+      showToast('Permission check refreshed')
+      return
+    }
+    if (permissionCard()?.id === card.id) {
+      const outcome = describePermissionRecheck('automation', 'denied', card.targetApp)
+      permissionRecheckNote.set(outcome.feedback)
+    }
+    else {
+      showToast('Automation permission enabled')
+    }
+  }
+  finally {
+    permissionRechecking.set(false)
+  }
+}
+async function recheckSettingsPermission(kind: ScoutPermissionKind) {
+  if (permissionRechecking()) return
+  permissionRechecking.set(true)
+  try {
+    if (kind === 'accessibility') {
+      const next = await refreshPermissions(true)
+      const outcome = describePermissionRecheck('accessibility', next)
+      settingsPermNote.set({ ...settingsPermNote(), accessibility: outcome.feedback })
+      if (outcome.granted) showToast('Accessibility permission granted')
+      return
+    }
+    settingsPermNote.set({ ...settingsPermNote(), automation: 'Automation checks each app (Contacts, Calendar, Music, System Events) when you open its tab.' })
+  }
+  finally {
+    permissionRechecking.set(false)
+  }
+}
+function dismissSettingsPermissionLater(kind: ScoutPermissionKind) {
+  settingsPermDismissed.set({ ...settingsPermDismissed(), [permissionDeferralKey({ kind, targetApp: '' })]: true })
+}
+function showSettingsPermissionCards() {
+  settingsPermDismissed.set({})
+  settingsPermNote.set({})
+}
+const accessibilitySettingsCard = derived(() => buildPermissionCard({
+  kind: 'accessibility',
+  feature: 'settings',
+  status: accessibilityState() === 'not-supported' ? (expansionStatus().accessibilityGranted ? 'granted' : 'denied') : accessibilityState(),
+}))
+const automationSettingsCard = derived(() => buildPermissionCard({
+  kind: 'automation',
+  feature: 'settings',
+  status: 'needs-action',
+}))
 function openSettings(checkUpdates = false) {
   batch(() => {
     editor.set(false)
@@ -1348,7 +1478,16 @@ let windowsShown = false
 let eventsShown = false
 let eventsAt = 0
 let musicShown = false
-function sourceFailure(reason) { sourceNote.set(reason.message || String(reason)) }
+function sourceFailure(reason, feature: PermissionCardFeature = 'system') {
+  const card = permissionCardFromError(reason, feature)
+  if (card) {
+    permissionCard.set(card)
+    permissionRecheckNote.set('')
+    sourceNote.set(card.title + '.')
+    return
+  }
+  sourceNote.set(reason.message || String(reason))
+}
 const loadFiles = createLatest(async (text, signal) => {
   const response = await fetch('/api/files?q=' + encodeURIComponent(text), { signal, cache: 'no-store' })
   if (!response.ok) throw new Error('File search is unavailable.')
@@ -1368,27 +1507,27 @@ const loadFiles = createLatest(async (text, signal) => {
 })
 const loadContacts = createLatest((text) => sources.contacts(text), {
   start: () => sourceLoading.set(true),
-  result: (found) => { contactItems.set(found); sourceNote.set(found.length ? '' : 'No contacts match.') },
-  error: (reason) => { contactItems.set([]); sourceFailure(reason) },
+  result: (found) => { contactItems.set(found); if (permissionCard()?.feature === 'contacts') dismissPermissionCardLater(); sourceNote.set(found.length ? '' : 'No contacts match.') },
+  error: (reason) => { contactItems.set([]); sourceFailure(reason, 'contacts') },
   done: () => sourceLoading.set(false),
 }, { serial: true })
 const loadWindows = createLatest(() => sources.windows(), {
   start: () => { if (!windowsShown) sourceLoading.set(true) },
-  result: (found) => { windowsShown = true; windowItems.set(found); sourceNote.set(found.length ? '' : 'No open windows were found.') },
-  error: (reason) => { windowsShown = false; windowItems.set([]); sourceFailure(reason) },
+  result: (found) => { windowsShown = true; windowItems.set(found); if (permissionCard()?.feature === 'windows') dismissPermissionCardLater(); sourceNote.set(found.length ? '' : 'No open windows were found.') },
+  error: (reason) => { windowsShown = false; windowItems.set([]); sourceFailure(reason, 'windows') },
   done: () => sourceLoading.set(false),
 }, { serial: true })
 const loadEvents = createLatest(() => sources.events(), {
   start: () => { if (!eventsShown) sourceLoading.set(true) },
-  result: (found) => { eventsShown = true; eventsAt = Date.now(); eventItems.set(found); sourceNote.set(found.length ? '' : 'Nothing is scheduled in the next two weeks.') },
-  error: (reason) => { eventsShown = false; eventItems.set([]); sourceFailure(reason) },
+  result: (found) => { eventsShown = true; eventsAt = Date.now(); eventItems.set(found); if (permissionCard()?.feature === 'calendar') dismissPermissionCardLater(); sourceNote.set(found.length ? '' : 'Nothing is scheduled in the next two weeks.') },
+  error: (reason) => { eventsShown = false; eventItems.set([]); sourceFailure(reason, 'calendar') },
   done: () => sourceLoading.set(false),
 }, { serial: true })
 // With nothing typed the tab shows what is loaded; typing searches the library, which is why one loader covers both.
 const loadMusic = createLatest((text) => text.trim() ? sources.music(text) : sources.nowPlaying(), {
   start: () => { if (!musicShown) sourceLoading.set(true) },
-  result: (found) => { musicShown = true; musicItems.set(found); sourceNote.set(found.length ? '' : 'Nothing is playing. Type to search your library.') },
-  error: (reason) => { musicShown = false; musicItems.set([]); sourceFailure(reason) },
+  result: (found) => { musicShown = true; musicItems.set(found); if (permissionCard()?.feature === 'music') dismissPermissionCardLater(); sourceNote.set(found.length ? '' : 'Nothing is playing. Type to search your library.') },
+  error: (reason) => { musicShown = false; musicItems.set([]); sourceFailure(reason, 'music') },
   done: () => sourceLoading.set(false),
 }, { serial: true })
 const loadDictionary = createLatest(async (request: { mode: 'define' | 'spell', word: string }, signal) => {
@@ -1707,7 +1846,7 @@ async function reindexSearchFolders() {
   catch (reason) { fail(reason) }
   finally { searchFoldersBusy.set(false) }
 }
-effect(() => { if (paletteVisible() && settings() && settingsSection() === 'search') void refreshSearchFolders() })
+effect(() => { if (paletteVisible() && settings() && settingsSection() === 'search') { void refreshSearchFolders(); void refreshPermissions(true) } })
 async function saveSearch(patch) {
   try {
     const next = { ...searchSettings(), ...patch }
@@ -2877,7 +3016,7 @@ onMount(() => {
   const resize = new ResizeObserver(syncResultScroll)
   if (list.current) resize.observe(list.current)
   const stopBlur = windowEvents.onBlur(() => { commandHeld.set(false); if (paletteVisible()) void dismissLauncher() })
-  const stopFocus = windowEvents.onFocus(() => { paletteVisibility(true); void refreshUpdate(false); void refreshApplications().catch(fail); if (settings() && settingsSection() === 'general') void refreshLogin(); if (!settings() && !editor() && !packageDetail()) void nextTick(() => search.current?.focus()) })
+  const stopFocus = windowEvents.onFocus(() => { paletteVisibility(true); void refreshUpdate(false); void refreshApplications().catch(fail); if (permissionCard()?.kind === 'accessibility' || (settings() && settingsSection() === 'search')) void refreshPermissions(true); if (settings() && settingsSection() === 'general') void refreshLogin(); if (!settings() && !editor() && !packageDetail()) void nextTick(() => search.current?.focus()) })
   const stopClose = windowEvents.onClose(() => paletteVisibility(false))
   const stopMinimize = windowEvents.onMinimize(() => paletteVisibility(false))
   onDestroy(() => { if (toastTimer) clearTimeout(toastTimer); resize.disconnect(); paletteVisibility(false); void flushUsage(); stopBlur(); stopFocus(); stopClose(); stopMinimize() })
@@ -3006,6 +3145,25 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     <p class="large-type-text" :style="'font-size:' + largeTypeSize() + 'px'" @click.stop="">{{ largeTypeValue() }}</p>
     <span class="large-type-hint">Enter to copy · Escape to close</span>
   </div>
+  <div :if="permissionCard()" class="rex-permission-card rex-permission-palette" role="region" :aria-label="permissionCard().title">
+    <div class="rex-perm-head">
+      <span class="rex-perm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-2.9 8.6-7 10-4.1-1.4-7-5.4-7-10V6l7-3Z M12 8v4 M12 15.5h.01" /></svg></span>
+      <div class="rex-perm-copy">
+        <div class="rex-perm-title-row">
+          <strong>{{ permissionCard().title }}</strong>
+          <span class="rex-perm-pill">{{ permissionStatusLabel(permissionCard().status) }}</span>
+        </div>
+        <p class="rex-perm-reason">{{ permissionCard().reason }}</p>
+        <p class="rex-perm-path">{{ permissionCard().panePath }}</p>
+        <p :if="permissionRecheckNote()" class="rex-perm-note" role="status">{{ permissionRecheckNote() }}</p>
+      </div>
+    </div>
+    <div class="rex-perm-actions">
+      <button type="button" class="save-button" @click="openPermissionPane(permissionCard().kind, false)">{{ permissionCard().primaryLabel }}</button>
+      <button type="button" class="secondary-button" :disabled="permissionRechecking()" @click="recheckPermissionCard()">{{ permissionRechecking() ? 'Checking...' : permissionCard().recheckLabel }}</button>
+      <button type="button" class="text-action" @click="dismissPermissionCardLater()">{{ permissionCard().dismissLabel }}</button>
+    </div>
+  </div>
   <div :if="error()" class="error error-banner" role="alert"><span class="error-text">{{ error() }}</span><div class="error-controls"><button :if="errorPermission()" type="button" class="error-action" @click="openPrivacySettings(errorPermission())">{{ errorPermission() === 'automation' ? 'Open Automation settings' : 'Open Accessibility settings' }}</button><button type="button" class="error-dismiss" @click="clearError()" aria-label="Dismiss error">&times;</button></div></div>
     <div :if="category() === 'file' && browsePath()" class="flex gap-2 items-center px-5 browse-bar github-tools">
     <button type="button" class="text-action" @click="leaveFolder()" aria-label="Enclosing folder">↑ Up</button>
@@ -3033,7 +3191,7 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
     <div class="result-region" :class="{ 'history-region': category() === 'clipboard' }">
     <div ref="results" id="result-list" class="px-3 results" role="listbox" aria-label="Matching commands" @scroll="syncResultScroll()">
       <p :if="(loading() && results().length === 0) || (category() === 'github' && githubLoading()) || (sourceLoading() && results().length === 0)" class="empty" role="status">{{ category() === 'github' ? 'Searching GitHub...' : loading() ? 'Finding your applications...' : 'Looking...' }}</p>
-      <div :if="!loading() && !githubLoading() && !sourceLoading() && results().length === 0" class="empty">
+      <div :if="!loading() && !githubLoading() && !sourceLoading() && results().length === 0 && !permissionCard()" class="empty">
         <p>{{ category() === 'clipboard' ? query().trim() ? 'No matching clipboard text.' : historySource() !== 'all' ? 'No copies from this app.' : 'Keep useful text close.' : 'Nothing here yet.' }}</p>
         <p class="empty-detail">{{ category() === 'clipboard' ? query().trim() ? 'Search any part of the saved text or its source app. Try a shorter search.' : historySource() !== 'all' ? 'There are no saved copies from this app.' : 'Enable history below to record new text, or save the current clipboard yourself.' : category() === 'pantry' ? pantryView() === 'installed' ? pantryReady() ? 'No installed packages match. Choose All packages to browse the catalog.' : 'Connect Pantry in Settings to see your installed packages.' : 'Try another package name or type.' : category() === 'github' ? githubStatus() : ['file', 'window', 'contact', 'event', 'music'].includes(category()) && sourceNote() ? sourceNote() : category() === 'emoji' ? 'Try a word like rocket, party or thumbs up.' : category() === 'all' ? 'No matching installed commands. Browse Pantry to discover more tools, or create a command with Command N.' : 'Try another search, or create a quicklink or snippet with Command N.' }}</p>
         <button :if="category() === 'clipboard' && historySource() !== 'all'" type="button" class="text-action" @click="historySource.set('all')">Show all apps</button>
@@ -3372,7 +3530,6 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
           </select>
         </div>
         <p :if="expansionStatus().available" class="mt-2 help">{{ expansionStatus().accessibilityGranted ? 'Accessibility granted' : 'Accessibility permission required' }} · {{ plural(expansionStatus().activeCount, 'active snippet') }} · {{ expansionStatus().bridgeActive ? 'Craft CGEventTap active' : (expansionStatus().bridgeAvailable ? 'Craft CGEventTap standby' : 'Craft CGEventTap runtime bridge pending') }}</p>
-        <div :if="expansionStatus().available && !expansionStatus().accessibilityGranted" class="flex gap-3 items-center mt-1"><button type="button" class="text-action" @click="openPrivacySettings('accessibility')">Open Accessibility settings</button></div>
         <h2 class="mt-5">Shell commands (Direct download only)</h2>
         <label class="toggle-row"><input type="checkbox" role="switch" :disabled="!shellStatus().available" :checked="shellStatus().enabled" @change="toggleShellCommands($event.target.checked)"> Allow saved shell commands</label>
         <p class="help">{{ shellStatus().sandboxed ? 'Unavailable in sandboxed Mac App Store builds.' : 'Off by default. Only saved, reviewed commands can run; {query} arguments are POSIX single-quoted and destructive commands ask before running.' }}</p>
@@ -3381,9 +3538,50 @@ onDestroy(() => { destroyed = true; cleanup(); cleanupTray(); stopCommandShortcu
         <div class="bookmark-browsers">
           <label :for="(browser, index) in bookmarkBrowsers" :key="browser.id" class="toggle-row"><input type="checkbox" role="switch" :checked="searchSettings().bookmarks.includes(browser.id)" @change="toggleBookmarkBrowser(browser.id, $event.target.checked)"> {{ browser.name }}</label>
         </div>
-        <h2 class="mt-5">Windows, contacts and calendar</h2>
-        <p class="help">The Windows, People and Calendar tabs ask macOS for permission the first time. Windows needs Accessibility. Contacts and Calendar use Automation. Result details stay in memory. Local usage records only the command category.</p>
-        <div class="flex gap-3 items-center"><button type="button" class="text-action" @click="openPrivacySettings('accessibility')">Accessibility settings</button><button type="button" class="text-action" @click="openPrivacySettings('automation')">Automation settings</button></div>
+        <h2 class="mt-5">macOS Permissions</h2>
+        <p class="help">Scout only asks for macOS permissions when you use window switching, snippet pasting, inline snippet expansion, People, Calendar, or Music. Result details stay in memory on this Mac.</p>
+        <div :if="!expansionStatus().sandboxed && !settingsPermDismissed().accessibility" class="mt-2 rex-permission-card">
+          <div class="rex-perm-head">
+            <span class="rex-perm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-2.9 8.6-7 10-4.1-1.4-7-5.4-7-10V6l7-3Z M9.5 12l1.8 1.8 3.7-3.8" /></svg></span>
+            <div class="rex-perm-copy">
+              <div class="rex-perm-title-row">
+                <strong>{{ accessibilitySettingsCard().title }}</strong>
+                <span :class="accessibilitySettingsCard().status === 'granted' ? 'rex-perm-pill granted' : 'rex-perm-pill'">{{ permissionStatusLabel(accessibilitySettingsCard().status, expansionStatus().sandboxed) }}</span>
+              </div>
+              <p class="rex-perm-reason">{{ accessibilitySettingsCard().reason }}</p>
+              <p class="rex-perm-path">{{ accessibilitySettingsCard().panePath }}</p>
+              <p :if="settingsPermNote().accessibility" class="rex-perm-note" role="status">{{ settingsPermNote().accessibility }}</p>
+            </div>
+          </div>
+          <div class="rex-perm-actions">
+            <button type="button" class="save-button" @click="openPermissionPane('accessibility', true)">{{ rexPermissionLabels.open }}</button>
+            <button type="button" class="secondary-button" :disabled="permissionRechecking()" @click="recheckSettingsPermission('accessibility')">{{ permissionRechecking() ? 'Checking...' : rexPermissionLabels.recheck }}</button>
+            <button :if="accessibilitySettingsCard().status !== 'granted'" type="button" class="text-action" @click="dismissSettingsPermissionLater('accessibility')">{{ rexPermissionLabels.later }}</button>
+          </div>
+        </div>
+        <div :if="!expansionStatus().sandboxed && !settingsPermDismissed().automation" class="mt-2 rex-permission-card">
+          <div class="rex-perm-head">
+            <span class="rex-perm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-2.9 8.6-7 10-4.1-1.4-7-5.4-7-10V6l7-3Z M12 8v4 M12 15.5h.01" /></svg></span>
+            <div class="rex-perm-copy">
+              <div class="rex-perm-title-row">
+                <strong>{{ automationSettingsCard().title }}</strong>
+                <span class="rex-perm-pill">Per-app</span>
+              </div>
+              <p class="rex-perm-reason">People, Calendar, Music, and window controls use macOS Automation. macOS asks the first time you open each tab, or you can manage app switches in Privacy &amp; Security.</p>
+              <p class="rex-perm-path">{{ automationSettingsCard().panePath }}</p>
+              <p :if="settingsPermNote().automation" class="rex-perm-note" role="status">{{ settingsPermNote().automation }}</p>
+            </div>
+          </div>
+          <div class="rex-perm-actions">
+            <button type="button" class="save-button" @click="openPermissionPane('automation', true)">{{ rexPermissionLabels.open }}</button>
+            <button type="button" class="secondary-button" :disabled="permissionRechecking()" @click="recheckSettingsPermission('automation')">{{ rexPermissionLabels.recheck }}</button>
+            <button type="button" class="text-action" @click="dismissSettingsPermissionLater('automation')">{{ rexPermissionLabels.later }}</button>
+          </div>
+        </div>
+        <div :if="!expansionStatus().sandboxed && (settingsPermDismissed().accessibility || settingsPermDismissed().automation)" class="mt-2">
+          <button type="button" class="text-action" @click="showSettingsPermissionCards()">Show permission cards</button>
+        </div>
+        <p :if="expansionStatus().sandboxed" class="help">Accessibility and Automation controls are disabled in sandboxed Mac App Store builds.</p>
       </section>
       <section x-show="settingsSection() === 'extensions'" class="settings-group">
         <h2>Extensions</h2>
@@ -3893,6 +4091,21 @@ kbd { font: 10px -apple-system, system-ui; font-weight: 500; color: var(--muted)
 .text-action:not(:disabled):hover { opacity: .74; }
 .error { margin: 6px 18px; padding: 8px 11px; background: var(--error-bg); color: var(--error-ink); border: 1px solid color-mix(in srgb, var(--error-ink) 24%, transparent); border-radius: 8px; font-size: 12px; }
 .error-banner { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.rex-permission-card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--field) 86%, var(--surface)); }
+.rex-permission-palette { margin: 8px 18px 2px; }
+.rex-perm-head { display: flex; align-items: flex-start; gap: 10px; }
+.rex-perm-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex: none; border-radius: 8px; background: color-mix(in srgb, var(--accent) 16%, var(--selected)); color: var(--accent); }
+.rex-perm-icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rex-perm-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rex-perm-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rex-perm-title-row strong { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.rex-perm-pill { font-size: 10.5px; font-weight: 500; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); background: var(--selected); color: var(--muted); white-space: nowrap; }
+.rex-perm-pill.granted { border-color: color-mix(in srgb, #2f9e5b 35%, var(--border)); background: color-mix(in srgb, #2f9e5b 14%, var(--selected)); color: #2f9e5b; }
+.rex-perm-reason { margin: 0; font-size: 11.5px; line-height: 1.48; color: var(--ink); }
+.rex-perm-path { margin: 0; font-size: 10.5px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.rex-perm-note { margin: 2px 0 0; font-size: 11px; line-height: 1.4; color: var(--accent); }
+.rex-perm-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-left: 40px; }
+.rex-perm-actions .save-button, .rex-perm-actions .secondary-button { font-size: 11.5px; padding: 5px 11px; }
 .error-text { min-width: 0; line-height: 1.4; }
 .error-controls { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .error-action { flex: none; font-size: 11px; color: var(--error-ink); text-decoration: underline; white-space: nowrap; }

@@ -23,6 +23,8 @@ import { windowFocusScript } from './windows'
 import { createKeystrokeBridgeController, detectCraftKeystrokeTap } from './keystroke-bridge'
 import type { KeystrokeBridgeStatus, KeystrokeForwardPayload } from './keystroke-bridge'
 import { inspectStoreKitBilling } from './ai-allowance'
+import { normalizePermissionState } from './permissions-ui'
+import type { PermissionCheckState } from './permissions-ui'
 
 export { nativeWindow, nativeAutoLaunch, clipboard, shell, windowEvents, menu, standardMenus }
 
@@ -388,6 +390,21 @@ export async function revokeSearchFolder(path: string): Promise<void> {
   await revokeFolderAccess(path).catch(() => {})
 }
 export const openPrivacySettings = (name: 'accessibility' | 'automation') => name === 'accessibility' ? permissions.openSettings('accessibility') : openSettings('x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Automation')
+
+/** Check macOS Accessibility permission status without throwing outside a native Craft runtime. */
+export async function checkAccessibilityPermission(): Promise<PermissionCheckState> {
+  try {
+    return normalizePermissionState(await permissions.check('accessibility'))
+  }
+  catch {
+    return 'not-supported'
+  }
+}
+
+/** Prompt macOS for Accessibility trust if supported by the current build. */
+export async function requestAccessibilityPermission(): Promise<void> {
+  await permissions.request('accessibility').catch(() => {})
+}
 
 export async function captureClipboard(): Promise<string> {
   const content = await clipboard.readText()
